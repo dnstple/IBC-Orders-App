@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
  *   requeue_dry_run - put dry-run emails back in the queue (e.g. when going live)
  *   cancel_queued   - cancel everything still waiting to send
  *   suppress        - never email this address (also cancels its queued email)
+ *   mark_delivered  - mark sent emails with no delivery event as delivered (check Resend first)
  */
 export async function POST(req: NextRequest) {
   const gate = await requireRole('admin');
@@ -27,6 +28,15 @@ export async function POST(req: NextRequest) {
       .eq('state', 'queued').select('id');
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true, count: data?.length ?? 0 });
+  }
+  if (body.action === 'mark_delivered') {
+    // For emails Resend shows as delivered but whose event never reached the app
+    // (e.g. sent before the webhook was set up). Uses the send time as the delivery time.
+    const { data: rows, error } = await db.from('visit_emails').select('id, sent_at')
+      .eq('state', 'sent').is('delivered_at', null).is('bounced_at', null).not('sent_at', 'is', null).limit(5000);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    for (const r of rows ?? []) await db.from('visit_emails').update({ delivered_at: r.sent_at }).eq('id', r.id).is('delivered_at', null);
+    return NextResponse.json({ ok: true, count: rows?.length ?? 0 });
   }
   if (body.action === 'suppress') {
     const email = String(body.email ?? '').trim().toLowerCase();

@@ -907,6 +907,7 @@ function Funnel({ stats, s }: { stats: Stats; s: VisitEmailSettings }) {
         <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-stone-50 p-2.5 text-xs text-stone-600">
           <span>{f.sent - f.delivered} sent email{f.sent - f.delivered === 1 ? '' : 's'} not marked delivered yet{stats.webhookConfigured ? '' : ' (the Resend webhook isn’t set up)'}.</span>
           <SyncDelivery />
+          <MarkDelivered n={f.sent - f.delivered} />
         </div>
       )}
       <p className="mt-2 text-xs text-stone-600">
@@ -1106,4 +1107,19 @@ function SyncDelivery() {
     setBusy(false);
   }
   return <button className="rounded border border-stone-300 bg-white px-2.5 py-1 font-medium hover:bg-stone-50 disabled:opacity-50" disabled={busy} onClick={go}>{busy ? 'Checking…' : 'Check delivery status with Resend'}</button>;
+}
+
+/** Marks sent emails with no delivery event as delivered, after the admin has checked Resend. */
+function MarkDelivered({ n }: { n: number }) {
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!confirm(`Mark ${n} sent email${n === 1 ? '' : 's'} as delivered? Only do this if Resend → Emails shows ${n === 1 ? 'it' : 'them'} as Delivered.`)) return;
+    setBusy(true);
+    try {
+      const r = await api('/api/visit-emails/actions', { action: 'mark_delivered' });
+      toast(`Marked ${r.count} as delivered. Refresh the page to see the funnel.`, 'success');
+    } catch (e) { toast((e as Error).message, 'error'); }
+    setBusy(false);
+  }
+  return <button className="rounded border border-stone-300 bg-white px-2.5 py-1 font-medium hover:bg-stone-50 disabled:opacity-50" disabled={busy} onClick={go}>{busy ? 'Marking…' : 'Mark as delivered'}</button>;
 }
