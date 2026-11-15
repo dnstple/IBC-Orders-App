@@ -903,6 +903,12 @@ function Funnel({ stats, s }: { stats: Stats; s: VisitEmailSettings }) {
           {sales.viaLink.error ? ` Shopify: ${sales.viaLink.error}` : ''}
         </p>
       )}
+      {f.sent > 0 && (f.delivered < f.sent) && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-stone-50 p-2.5 text-xs text-stone-600">
+          <span>{f.sent - f.delivered} sent email{f.sent - f.delivered === 1 ? '' : 's'} not marked delivered yet{stats.webhookConfigured ? '' : ' (the Resend webhook isn’t set up)'}.</span>
+          <SyncDelivery />
+        </div>
+      )}
       <p className="mt-2 text-xs text-stone-600">
         Problems: {f.bounced} bounced · {f.delayed} still delayed · {f.complained} marked as spam · {f.optedOut} opted out
         {f.sent ? ` (spam rate ${pct(f.complained, f.delivered)}; keep under 0.1%)` : ''}.
@@ -999,6 +1005,10 @@ function Approvals({ s, liveAllowed, onDone }: { s: VisitEmailSettings; liveAllo
   const [busy, setBusy] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [html, setHtml] = useState('');
+  // Collapsed or expanded, remembered in this browser.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { try { setCollapsed(localStorage.getItem('ibc-approvals-collapsed') === '1'); } catch { /* ignore */ } }, []);
+  const toggle = () => setCollapsed((c) => { try { localStorage.setItem('ibc-approvals-collapsed', c ? '0' : '1'); } catch { /* ignore */ } return !c; });
   const reload = useCallback(async () => {
     try { setItems((await api('/api/visit-emails/approvals')).items); } catch (e) { toast((e as Error).message, 'error'); }
   }, []);
@@ -1029,9 +1039,16 @@ function Approvals({ s, liveAllowed, onDone }: { s: VisitEmailSettings; liveAllo
   return (
     <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Approval list {items ? <span className="text-sm font-normal text-stone-500">({items.length} waiting)</span> : null}</h2>
-        <button className={btnGhost} onClick={reload}>Refresh</button>
+        <button type="button" onClick={toggle} aria-expanded={!collapsed} className="flex items-center gap-2 text-left">
+          <span aria-hidden className={`inline-block text-stone-500 transition-transform ${collapsed ? '' : 'rotate-90'}`}>▶</span>
+          <h2 className="font-semibold">Approval list {items ? <span className="text-sm font-normal text-stone-500">({items.length} waiting)</span> : null}</h2>
+        </button>
+        <span className="flex gap-2">
+          {!collapsed && <button className={btnGhost} onClick={reload}>Refresh</button>}
+          <button className={btnGhost} onClick={toggle}>{collapsed ? 'Expand' : 'Collapse'}</button>
+        </span>
       </div>
+      {!collapsed && (<>
       <p className="mt-1 text-xs text-stone-500">
         Guests the system has queued (or held in dry run). Check the email, then send them one at a time.
         {s.mode === 'manual' ? ' Mode is Approve each one, so nothing goes out unless you press Send.' : s.mode === 'live' ? ' Mode is Live: these also send automatically when due.' : ''}
@@ -1072,6 +1089,21 @@ function Approvals({ s, liveAllowed, onDone }: { s: VisitEmailSettings; liveAllo
           })}
         </ul>
       )}
+      </>)}
     </section>
   );
+}
+
+/** Asks Resend for the latest status of recent emails, then reloads the page's numbers. */
+function SyncDelivery() {
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try {
+      const r = await api('/api/visit-emails/sync-delivery', {});
+      toast(r.error ? r.error : `Checked ${r.checked}, updated ${r.updated}. Refresh the page to see the funnel.`, r.error ? 'error' : 'success');
+    } catch (e) { toast((e as Error).message, 'error'); }
+    setBusy(false);
+  }
+  return <button className="rounded border border-stone-300 bg-white px-2.5 py-1 font-medium hover:bg-stone-50 disabled:opacity-50" disabled={busy} onClick={go}>{busy ? 'Checking…' : 'Check delivery status with Resend'}</button>;
 }
