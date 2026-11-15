@@ -84,7 +84,7 @@ export async function GET() {
     funnel = {
       sent,
       delivered,
-      opened: r.filter((x) => x.opened_at).length,
+      opened: r.filter((x) => x.opened_at || clickers.has(x.id)).length, // a click means it was opened
       clicked: r.filter((x) => clickers.has(x.id)).length,
       bounced: r.filter((x) => x.bounced_at && !/transient/i.test(x.bounce_type ?? '')).length,
       delayed: r.filter((x) => x.delayed_at && !x.delivered_at && !x.bounced_at).length,
