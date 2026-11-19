@@ -5,6 +5,8 @@ import type { OrderRow, ShippingLabelRow } from '@/types/db';
 import { PrintSlipButton } from '@/components/PrintSlipButton';
 import { validatePackage, buildDemoLabelPdf, type PackageErrors } from '@/lib/shipping-label';
 import { isDemoOrder } from '@/lib/demo';
+import { supabaseBrowser } from '@/lib/supabase/client';
+import { sanitizePackages, packageLabel, PACKAGES_SETTING_KEY, type SavedPackage } from '@/lib/packages';
 import {
   detectPlatform,
   printPdf,
@@ -253,16 +255,53 @@ function MeasureScreen({ form, setForm, errors }: {
   setForm: (f: Form) => void;
   errors: PackageErrors;
 }) {
+  const [packages, setPackages] = useState<SavedPackage[]>([]);
+  useEffect(() => {
+    supabaseBrowser().from('app_settings').select('value').eq('key', PACKAGES_SETTING_KEY).maybeSingle()
+      .then(({ data }) => setPackages(sanitizePackages(data?.value)));
+  }, []);
+
+  // The dropdown follows the numbers: it shows a box only while all three
+  // sizes still match it, so editing a size quietly switches to "other".
+  const selected = packages.findIndex((p) =>
+    String(p.lengthCm) === form.lengthCm && String(p.widthCm) === form.widthCm && String(p.heightCm) === form.heightCm
+  );
+  const choose = (value: string) => {
+    const p = packages[Number(value)];
+    if (p) setForm({ ...form, lengthCm: String(p.lengthCm), widthCm: String(p.widthCm), heightCm: String(p.heightCm) });
+    else setForm({ ...form, lengthCm: '', widthCm: '', heightCm: '' });
+  };
+
   return (
     <div className="rounded-2xl border border-cocoa-100 bg-white p-6 shadow-sm">
-      <h2 className="text-xl font-semibold text-cocoa-900">Measure and weigh the box</h2>
+      <h2 className="text-xl font-semibold text-cocoa-900">Choose the box and weigh it</h2>
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-base text-stone-700">
         <li>Close and tape the box first.</li>
-        <li>Measure the <strong>outside</strong> of the box with the tape measure, in <strong>centimetres</strong>.</li>
+        <li>
+          Pick the box from the list. Not on the list? Choose <strong>Other size</strong> and measure the
+          <strong> outside</strong> in <strong>centimetres</strong>.
+        </li>
         <li>Put the closed box on the scales and type the weight in <strong>grams</strong>.</li>
       </ol>
 
-      <div className="mt-5 grid grid-cols-3 gap-3">
+      {packages.length > 0 && (
+        <label className="mt-5 block">
+          <span className="text-sm font-medium text-stone-700">Box</span>
+          <select
+            value={selected >= 0 ? String(selected) : form.lengthCm ? 'other' : 'none'}
+            onChange={(e) => choose(e.target.value)}
+            className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base font-semibold text-cocoa-900"
+          >
+            <option value="none" disabled>Choose a box…</option>
+            {packages.map((p, i) => (
+              <option key={i} value={String(i)}>{packageLabel(p)}</option>
+            ))}
+            <option value="other">Other size — I&apos;ll measure it</option>
+          </select>
+        </label>
+      )}
+
+      <div className="mt-4 grid grid-cols-3 gap-3">
         <NumberField label="Length" unit="cm" value={form.lengthCm} error={errors.lengthCm}
           onChange={(v) => setForm({ ...form, lengthCm: v })} />
         <NumberField label="Width" unit="cm" value={form.widthCm} error={errors.widthCm}

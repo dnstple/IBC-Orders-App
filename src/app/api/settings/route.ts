@@ -14,7 +14,10 @@ export async function POST(req: NextRequest) {
     return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), 23) : def;
   };
   const db = supabaseAdmin();
-  const rows = [
+  // Only rewrite the alert/reminder rows when they were actually sent —
+  // saving the sync interval alone used to reset them all to defaults.
+  const hasTimings = body.dashboard_repeat_minutes != null || body.pickup_lead_minutes != null;
+  const rows: Array<{ key: string; value: Record<string, unknown>; updated_by: string }> = !hasTimings ? [] : [
     {
       key: 'escalation',
       value: {
@@ -46,6 +49,7 @@ export async function POST(req: NextRequest) {
       updated_by: gate.staff.id,
     });
   }
+  if (rows.length === 0) return NextResponse.json({ ok: true });
   const { error } = await db.from('app_settings').upsert(rows);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });

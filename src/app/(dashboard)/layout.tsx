@@ -5,6 +5,7 @@ import { SyncHealth } from '@/components/SyncHealth';
 import { OneSignalInit } from '@/components/OneSignalInit';
 import { Toaster } from '@/components/Toaster';
 import { InstallPrompt } from '@/components/InstallPrompt';
+import { IdleReturnHome } from '@/components/IdleReturnHome';
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await supabaseServer();
@@ -39,6 +40,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <div className="mx-auto min-h-screen w-full max-w-5xl px-3 pb-32 sm:px-6 sm:pb-6">
       <OneSignalInit />
       <Toaster />
+      <IdleReturnHome />
       <header className="flex flex-wrap items-center justify-between gap-2 py-4">
         <div>
           <h1 className="text-lg font-semibold text-cocoa-900">Italian Bear Orders</h1>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
+import { sanitizePackages, PACKAGES_SETTING_KEY } from '@/lib/packages';
 
 interface Setting { key: string; value: Record<string, unknown> }
 
@@ -22,6 +23,7 @@ export function SettingsPanel({ role, settings, myPrefs }: {
       <NotificationPrefsSection myPrefs={myPrefs} />
       {role === 'admin' && <StaffAccessSection />}
       {role !== 'staff' && <AlertTimingsSection settings={settings} />}
+      {role !== 'staff' && <PackagesSection settings={settings} />}
       {role === 'admin' && <WriteErrorsSection />}
       <section className="rounded-xl border border-cocoa-100 bg-white p-5">
         <h2 className="font-semibold">Account</h2>
@@ -275,6 +277,63 @@ function AlertTimingsSection({ settings }: { settings: Setting[] }) {
         Save settings
       </button>
       {msg && <span className="ml-3 text-sm text-stone-500">{msg}</span>}
+    </section>
+  );
+}
+
+/* ── Box sizes for the label screen (manager+) ─────────────────────────── */
+function PackagesSection({ settings }: { settings: Setting[] }) {
+  type Row = { name: string; lengthCm: string; widthCm: string; heightCm: string };
+  const saved = sanitizePackages(settings.find((s) => s.key === PACKAGES_SETTING_KEY)?.value);
+  const [rows, setRows] = useState<Row[]>(() =>
+    saved.map((p) => ({ name: p.name, lengthCm: String(p.lengthCm), widthCm: String(p.widthCm), heightCm: String(p.heightCm) }))
+  );
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  async function save() {
+    const res = await fetch('/api/settings/packages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packages: rows }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return setMsg('Save failed.');
+    const kept = (json.packages ?? []).length;
+    setMsg(kept < rows.length ? `Saved ${kept} — rows missing a name or a size (1–100 cm) were skipped.` : 'Saved.');
+  }
+
+  const cell = 'min-h-10 w-full rounded-lg border border-stone-300 px-2 py-1.5 text-sm';
+  return (
+    <section className="rounded-xl border border-cocoa-100 bg-white p-5">
+      <h2 className="font-semibold">Box sizes</h2>
+      <p className="mt-1 text-xs text-stone-500">
+        Shown as a dropdown when buying a shipping label. Keep it the same as Shopify → Settings → Shipping and
+        delivery → Packages (Shopify doesn&apos;t let apps read that list). Outside sizes, in cm.
+      </p>
+      <div className="mt-3 space-y-2">
+        {rows.map((r, i) => (
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_4rem_4rem_4rem_auto] items-center gap-2">
+            <input aria-label="Box name" placeholder="Name" value={r.name} onChange={(e) => update(i, { name: e.target.value })} className={cell} />
+            <input aria-label="Length cm" placeholder="L" inputMode="decimal" value={r.lengthCm} onChange={(e) => update(i, { lengthCm: e.target.value })} className={cell} />
+            <input aria-label="Width cm" placeholder="W" inputMode="decimal" value={r.widthCm} onChange={(e) => update(i, { widthCm: e.target.value })} className={cell} />
+            <input aria-label="Height cm" placeholder="H" inputMode="decimal" value={r.heightCm} onChange={(e) => update(i, { heightCm: e.target.value })} className={cell} />
+            <button onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${r.name || 'box'}`}
+              className="min-h-10 rounded-lg px-2 text-sm text-red-700 hover:bg-red-50">✕</button>
+          </div>
+        ))}
+        {rows.length === 0 && <p className="text-sm text-stone-400">No boxes yet — staff will type sizes by hand.</p>}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button onClick={() => setRows([...rows, { name: '', lengthCm: '', widthCm: '', heightCm: '' }])}
+          className="min-h-11 rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium hover:border-cocoa-500">
+          + Add box
+        </button>
+        <button onClick={save} className="min-h-11 rounded-lg bg-cocoa-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-cocoa-700">
+          Save box sizes
+        </button>
+        {msg && <span className="text-sm text-stone-500">{msg}</span>}
+      </div>
     </section>
   );
 }
