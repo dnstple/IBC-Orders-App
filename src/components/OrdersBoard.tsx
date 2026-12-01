@@ -7,6 +7,7 @@ import { isPickupOrder, sortLeaveTime, sortDelivery, operationalDateKey, isUndat
 import { isSameDayCourier, isDeliveryChargeLine } from '@/lib/courier';
 import { dayGroupLabel, formatLondonDate, formatLondonFull, londonDateKey } from '@/lib/dates';
 import { OrderCard } from '@/components/OrderCard';
+import { tileFlagsByOrder, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
 
@@ -22,6 +23,7 @@ const TERMINAL = ['fulfilled', 'cancelled', 'refunded'];
 export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
+  const [tileFlags, setTileFlags] = useState<Record<string, TileFlags>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastGoodAt, setLastGoodAt] = useState<Date | null>(null);
   const retryCount = useRef(0);
@@ -48,13 +50,18 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
 
       const ids = rows.map((o) => o.id);
       if (ids.length) {
-        const { data: li } = await supabase.from('order_line_items').select('order_id, quantity, sku').in('order_id', ids);
+        const { data: li } = await supabase
+          .from('order_line_items')
+          .select('order_id, quantity, sku, title, properties')
+          .in('order_id', ids);
+        const lines = (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'sku' | 'title' | 'properties'>[];
         const counts: Record<string, number> = {};
-        for (const item of (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'sku'>[]) {
+        for (const item of lines) {
           if (isDeliveryChargeLine(item.sku)) continue; // the charge is not a thing
           counts[item.order_id] = (counts[item.order_id] ?? 0) + item.quantity;
         }
         setItemCounts(counts);
+        setTileFlags(tileFlagsByOrder(lines));
       }
     } catch (err) {
       const message = !navigator.onLine
@@ -173,7 +180,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </h2>
           <div className={GRID}>
             {undated.map((o) => (
-              <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} onActioned={() => void load()} />
+              <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()} />
             ))}
           </div>
         </section>
@@ -193,7 +200,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
             </h2>
             <div className={GRID}>
               {dayOrders.map((o) => (
-                <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} onActioned={() => void load()} />
+                <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()} />
               ))}
             </div>
           </section>

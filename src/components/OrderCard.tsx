@@ -8,10 +8,13 @@ import { isSameDayCourier, courierInfo } from '@/lib/courier';
 import { formatLondonDate, formatLondonTime } from '@/lib/dates';
 import { toast } from '@/components/Toaster';
 import { CopyTrackingButton } from '@/components/CopyTrackingButton';
+import type { TileFlags } from '@/lib/tile-flags';
 
 interface Props {
   order: OrderRow;
   itemCount?: number;
+  /** Personalised message / hamper flags, worked out from the line items. */
+  flags?: TileFlags;
   /** Hide the date line when the surrounding group already shows the day. */
   showDate?: boolean;
   onActioned?: () => void;
@@ -22,7 +25,7 @@ interface Props {
  * ("Guest customer", "Pickup time unavailable", "Order total unavailable")
  * instead of breaking the list. No fixed widths — safe in any grid column.
  */
-export function OrderCard({ order, itemCount, showDate = true, onActioned }: Props) {
+export function OrderCard({ order, itemCount, flags, showDate = true, onActioned }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -228,6 +231,23 @@ export function OrderCard({ order, itemCount, showDate = true, onActioned }: Pro
             {courier.status === 'failed' && `Courier booking FAILED — ${courier.note ?? 'book manually'}`}
           </div>
         )
+      )}
+
+      {/* Extra-care flags: a piped message to write, or a hamper to pack.
+          Bold and on their own row so they're seen before the order is opened. */}
+      {(flags?.message || flags?.hamper) && !op.isCancelled && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {flags.message && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-pink-100 px-3 py-1.5 text-xs font-semibold text-pink-900 ring-1 ring-pink-300">
+              <span aria-hidden>✍️</span> Personalised message
+            </span>
+          )}
+          {flags.hamper && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-900 ring-1 ring-emerald-300">
+              <span aria-hidden>🧺</span> Hamper
+            </span>
+          )}
+        </div>
       )}
 
       {/* Customer note indicator — content only shown inside the order,
