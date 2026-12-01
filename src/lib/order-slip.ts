@@ -62,6 +62,10 @@ export interface SlipContent {
 export const SPREADS_NOTE =
   'As the spreads are made using all-natural ingredients, you will likely notice some oil resting on the surface. This is completely normal. Before eating, please stir each spread thoroughly until the spread is smooth and even.';
 
+/** Printed when the order has pralines, truffles or a gift box (Daniel, 1 Dec 2026). */
+export const FRIDGE_NOTE =
+  'Please keep your pralines and truffles in the fridge. Stored in the fridge, they will stay fresh for up to 3 months.';
+
 const FLAVOUR_ORDER = ['Milk', 'Dark', 'White'];
 
 const prop = (line: SlipLineInput, name: string) =>
@@ -71,6 +75,7 @@ const isMessageLine = (l: SlipLineInput) => /^personalised message$/i.test(l.tit
 const isToppingLine = (l: SlipLineInput) => /^triple chocolate for /i.test(l.title.trim());
 const isGiftBoxLine = (l: SlipLineInput) => /^gift box\b/i.test(l.title.trim());
 const isSpreadLine = (l: SlipLineInput) => /\bspreads?\b/i.test(l.title);
+const isChocolatesLine = (l: SlipLineInput) => isGiftBoxLine(l) || /^(pralines?|truffles?)\b/i.test(l.title.trim());
 const isHiddenLine = (l: SlipLineInput) => Boolean(l.sku && l.sku.toUpperCase().startsWith('IBC-DEL-')) || l.quantity <= 0;
 
 /** Properties that are shown some other way, or are shop bookkeeping. */
@@ -222,6 +227,7 @@ export function buildOrderSlip(input: SlipOrderInput): SlipContent {
   let wholeCakes = 0;
   let slices = 0;
   let spreads = false;
+  const chocolates = ordered.some(isChocolatesLine);
 
   for (const line of ordered) {
     if (isGiftBoxLine(line) && (prop(line, '_Gift Box Selection JSON') || prop(line, 'Gift Box Selection'))) {
@@ -275,6 +281,7 @@ export function buildOrderSlip(input: SlipOrderInput): SlipContent {
   const topping = toppingCareNote(FLAVOUR_ORDER.filter((f) => flavours.has(f)), wholeCakes, slices);
   if (topping) careNotes.push(topping);
   if (spreads) careNotes.push(SPREADS_NOTE);
+  if (chocolates) careNotes.push(FRIDGE_NOTE);
 
   return { orderNumber: input.orderNumber, items, careNotes, staffWarnings: [...new Set(warnings)] };
 }

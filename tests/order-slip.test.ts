@@ -6,6 +6,7 @@ import {
   toppingCareNote,
   toppingFlavours,
   SPREADS_NOTE,
+  FRIDGE_NOTE,
   type SlipLineInput,
 } from '@/lib/order-slip';
 import { renderSlipHtml } from '@/lib/order-slip-html';
@@ -262,5 +263,32 @@ describe('what goes on the slip', () => {
   it('warns staff when the website has no allergen data for an item', () => {
     const slip = buildOrderSlip({ orderNumber: '#1100', lines: [line({ title: 'Home Coffee Bags', variantTitle: '400g' })] });
     expect(slip.staffWarnings[0]).toMatch(/no allergen information/);
+  });
+});
+
+describe('fridge note', () => {
+  const one = (title: string) =>
+    buildOrderSlip({ orderNumber: '#2001', lines: [line({ title, allergens: { variantAllergens: ['Milk'] } })] });
+
+  it('prints for pralines, truffles and gift boxes', () => {
+    expect(one('Praline Hazelnut').careNotes).toEqual([FRIDGE_NOTE]);
+    expect(one('Truffle Dark').careNotes).toEqual([FRIDGE_NOTE]);
+    expect(one('Gift Box').careNotes).toEqual([FRIDGE_NOTE]);
+  });
+
+  it('does not print for other chocolate products', () => {
+    expect(one('Hazelnut Dragees Pouch 100g').careNotes).toEqual([]);
+    expect(one('Pistachio Spread 250g').careNotes).toEqual([SPREADS_NOTE]);
+  });
+
+  it('prints once however many chocolates there are', () => {
+    const slip = buildOrderSlip({
+      orderNumber: '#2002',
+      lines: [
+        line({ title: 'Praline Orange', allergens: { variantAllergens: ['Milk'] } }),
+        line({ title: 'Truffle Milk', allergens: { variantAllergens: ['Milk'] } }),
+      ],
+    });
+    expect(slip.careNotes.filter((n) => n === FRIDGE_NOTE)).toHaveLength(1);
   });
 });
