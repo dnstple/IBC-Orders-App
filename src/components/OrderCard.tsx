@@ -238,8 +238,17 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
       {(flags?.message || flags?.hamper) && !op.isCancelled && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {flags.message && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-pink-100 px-3 py-1.5 text-xs font-semibold text-pink-900 ring-1 ring-pink-300">
-              <span aria-hidden>✍️</span> Personalised message
+            <span
+              title={flags.messages.length ? flags.messages.map((m) => `“${m}”`).join('\n') : 'Personalised message (open the order for the text)'}
+              className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg bg-pink-100 px-3 py-1.5 text-xs font-semibold text-pink-900 ring-1 ring-pink-300"
+            >
+              <span aria-hidden>✍️</span>
+              <span className="shrink-0">Personalised message</span>
+              {flags.messages.length > 0 && (
+                <span className="min-w-0 break-words font-normal italic">
+                  “{flags.messages.join('” · “')}”
+                </span>
+              )}
             </span>
           )}
           {flags.hamper && (
