@@ -9,6 +9,7 @@ import { formatLondonDate, formatLondonTime } from '@/lib/dates';
 import { toast } from '@/components/Toaster';
 import { CopyTrackingButton } from '@/components/CopyTrackingButton';
 import type { TileFlags } from '@/lib/tile-flags';
+import { shipBy, shipDayLabel, type ShipState } from '@/lib/ship-by';
 
 interface Props {
   order: OrderRow;
@@ -59,6 +60,8 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
   const dateLabel = op.operationalDate ? formatLondonDate(new Date(`${op.operationalDate}T12:00:00Z`)) : 'Date unavailable';
   const dInfo = !isPickup ? deliveryInfo(order) : null;
   const courier = isSameDayCourier(order) ? courierInfo(order) : null;
+  // Posted deliveries only: the day it must go in the post (Royal Mail, next day).
+  const ship = !isPickup && !courier ? shipBy(order, now) : null;
 
   async function acknowledge(e: React.MouseEvent) {
     e.stopPropagation();
@@ -233,11 +236,20 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
         )
       )}
 
-      {/* Extra-care flags: a piped message to write, or a hamper to pack.
-          Bold and on their own row so they're seen before the order is opened. */}
-      {(flags?.message || flags?.hamper) && !op.isCancelled && (
+      {/* Extra-care flags: when to post it, a piped message to write, or a
+          hamper to pack. Bold and on their own row so they're seen before the
+          order is opened. */}
+      {(ship || flags?.message || flags?.hamper) && !op.isCancelled && (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {flags.message && (
+          {ship && (
+            <span
+              title={`Royal Mail Tracked 24 arrives the next day, so post it on ${shipDayLabel(ship.date)}. No collections on Sundays or bank holidays.`}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ${SHIP_CLASS[ship.state]}`}
+            >
+              <span aria-hidden>📦</span> {ship.label}
+            </span>
+          )}
+          {flags?.message && (
             <span
               title={flags.messages.length ? flags.messages.map((m) => `“${m}”`).join('\n') : 'Personalised message (open the order for the text)'}
               className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg bg-pink-100 px-3 py-1.5 text-xs font-semibold text-pink-900 ring-1 ring-pink-300"
@@ -251,7 +263,7 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
               )}
             </span>
           )}
-          {flags.hamper && (
+          {flags?.hamper && (
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-900 ring-1 ring-emerald-300">
               <span aria-hidden>🧺</span> Hamper
             </span>
@@ -292,3 +304,11 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
     </div>
   );
 }
+
+/** Ship-by colours: neutral when there's time, brown the day before, light red on the day or late. */
+const SHIP_CLASS: Record<ShipState, string> = {
+  later: 'bg-stone-100 text-stone-700 ring-stone-300',
+  tomorrow: 'bg-orange-100 text-cocoa-900 ring-cocoa-500/50',
+  today: 'bg-red-100 text-red-800 ring-red-300',
+  overdue: 'bg-red-100 text-red-800 ring-red-400',
+};
