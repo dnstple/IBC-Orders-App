@@ -164,17 +164,97 @@ function StatusCard({ s, stats, busy, onRun }: { s: VisitEmailSettings; stats: S
 }
 
 /* ── Overview ───────────────────────────────────────────────────────────── */
-function Tile({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+function Tile({ label, value, sub, open, onToggle }: { label: string; value: string | number; sub?: string; open?: boolean; onToggle?: () => void }) {
   return (
-    <div className="rounded-lg bg-cocoa-50 p-3">
+    <div className={`flex flex-col rounded-lg p-3 ${open ? 'bg-cocoa-100 ring-1 ring-cocoa-500' : 'bg-cocoa-50'}`}>
       <div className="text-xs text-stone-500">{label}</div>
       <div className="text-2xl font-semibold text-cocoa-900">{value}</div>
       {sub && <div className="text-xs text-stone-500">{sub}</div>}
+      {onToggle && (
+        <button
+          type="button" onClick={onToggle} aria-expanded={open}
+          className="mt-2 self-start rounded-md border border-cocoa-500/40 bg-white px-2.5 py-1 text-xs font-medium text-cocoa-700 hover:bg-cocoa-50"
+        >
+          {open ? 'Hide list ▴' : 'Show list ▾'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ── Who's behind a number: Sent / Clicked a link / Opted out ─────────── */
+type PeopleKind = 'sent' | 'clicked' | 'optout';
+const PEOPLE_TITLE: Record<PeopleKind, string> = { sent: 'Sent', clicked: 'Clicked a link', optout: 'Opted out' };
+const shopName = (k: string) => SHOPS.find((x) => x.key === k)?.name ?? k;
+const bookingWhen = (r: any) => {
+  if (r.visit_at) return new Date(r.visit_at).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (r.visit_date) return new Date(`${r.visit_date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return '–';
+};
+
+function PeopleList({ kind, s, onClose }: { kind: PeopleKind; s: VisitEmailSettings; onClose: () => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    let live = true;
+    setRows(null); setErr(''); setQ('');
+    api(`/api/visit-emails/people?list=${kind}`)
+      .then((d) => { if (live) setRows(d.rows); })
+      .catch((e) => { if (live) setErr(e.message); });
+    return () => { live = false; };
+  }, [kind]);
+
+  const needle = q.trim().toLowerCase();
+  const shown = (rows ?? []).filter((r) => !needle || `${r.first_name ?? ''} ${r.email ?? ''}`.toLowerCase().includes(needle));
+  const extra = kind === 'sent' ? 'Email sent' : kind === 'clicked' ? 'Clicked' : 'Opted out';
+
+  return (
+    <div className="mt-4 rounded-lg border border-cocoa-100">
+      <div className="flex flex-wrap items-center gap-3 border-b border-cocoa-100 bg-cocoa-50 px-3 py-2">
+        <h3 className="text-sm font-semibold">{PEOPLE_TITLE[kind]}{rows ? ` · ${rows.length}` : ''}</h3>
+        <input
+          value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email"
+          className="ml-auto w-56 rounded-md border border-stone-300 px-2.5 py-1 text-sm"
+        />
+        <button type="button" onClick={onClose} className="text-sm text-stone-500 hover:text-stone-800">Close ✕</button>
+      </div>
+      {err ? <p className="p-3 text-sm text-red-700">Couldn't load the list: {err}</p>
+        : !rows ? <p className="p-3 text-sm text-stone-500">Loading…</p>
+        : shown.length === 0 ? <p className="p-3 text-sm text-stone-500">{rows.length ? 'No one matches that search.' : 'No one yet.'}</p>
+        : (
+          <div className="max-h-[28rem] overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-white">
+                <tr className="text-left text-xs text-stone-500">
+                  <th className="px-3 py-1.5">Name</th><th className="px-3">Email</th><th className="px-3">Booking</th><th className="px-3">Shop</th><th className="px-3">{extra}</th>
+                  {kind === 'clicked' && <th className="px-3">Links</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.id} className="border-t border-stone-100">
+                    <td className="px-3 py-1.5">{r.first_name?.trim() || <span className="text-stone-400">–</span>}</td>
+                    <td className="px-3 break-all">{r.email ?? '–'}</td>
+                    <td className="whitespace-nowrap px-3">{bookingWhen(r)}</td>
+                    <td className="px-3">{r.shop ? shopName(r.shop) : '–'}</td>
+                    <td className="whitespace-nowrap px-3">{when(kind === 'sent' ? r.sent_at : kind === 'clicked' ? r.clicked_at : r.opted_out_at)}</td>
+                    {kind === 'clicked' && (
+                      <td className="px-3 text-xs text-stone-600">{(r.links as string[]).map((l) => findLink(s, l)?.label ?? l).join(', ')}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
     </div>
   );
 }
 
 function Overview({ s, stats }: { s: VisitEmailSettings; stats: Stats }) {
+  const [people, setPeople] = useState<PeopleKind | null>(null);
+  const toggle = (k: PeopleKind) => () => setPeople((p) => (p === k ? null : k));
   if (!stats) return <section className={card}><p className="text-sm text-stone-500">Loading numbers…</p></section>;
   const t = stats.totals;
   const reasons = Object.entries(stats.skipReasons as Record<string, number>).sort((a, b) => b[1] - a[1]);
@@ -183,12 +263,13 @@ function Overview({ s, stats }: { s: VisitEmailSettings; stats: Stats }) {
     <section className={card}>
       <h2 className="font-semibold">At a glance</h2>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Tile label="Sent" value={t.sent} sub={t.dry_run ? `+ ${t.dry_run} in dry run` : undefined} />
+        <Tile label="Sent" value={t.sent} sub={t.dry_run ? `+ ${t.dry_run} in dry run` : undefined} open={people === 'sent'} onToggle={toggle('sent')} />
         <Tile label="Waiting to send" value={t.queued} sub={t.nextDue ? `next ${when(t.nextDue)}` : undefined} />
         <Tile label="Not emailed" value={t.skipped} sub="see reasons below" />
-        <Tile label="Clicked a link" value={t.uniqueClickers} sub={t.clickRate != null ? `${Math.round(t.clickRate * 100)}% of sent` : undefined} />
-        <Tile label="Opted out" value={t.optOuts} sub={t.failed ? `${t.failed} failed to send` : undefined} />
+        <Tile label="Clicked a link" value={t.uniqueClickers} sub={t.clickRate != null ? `${Math.round(t.clickRate * 100)}% of sent` : undefined} open={people === 'clicked'} onToggle={toggle('clicked')} />
+        <Tile label="Opted out" value={t.optOuts} sub={t.failed ? `${t.failed} failed to send` : undefined} open={people === 'optout'} onToggle={toggle('optout')} />
       </div>
+      {people && <PeopleList kind={people} s={s} onClose={() => setPeople(null)} />}
       <p className="mt-2 text-xs text-stone-500">
         Today: {t.doneToday} of {s.daily_cap} daily limit. Versions: {stats.variants.marketing} full, {stats.variants.plain} plain.
         From backfill: {stats.sources.backfill}.
