@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const db = supabaseAdmin();
   const { data: order } = await db.from('orders')
-    .select('id, shopify_order_id, shopify_order_gid, order_number, internal_status, fulfillment_method, tags')
+    .select('id, shopify_order_id, shopify_order_gid, order_number, internal_status, fulfillment_method, tags, delivery_option, shopify_fulfillment_status')
     .eq('id', id).maybeSingle();
   if (!order) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
   if (['cancelled', 'refunded'].includes(order.internal_status)) {
@@ -38,6 +38,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     .eq('order_id', id);
   const openGroups = (groups ?? []).filter((g) => !['CLOSED', 'CANCELLED'].includes(g.status));
   if (openGroups.length === 0) {
+    // Same-day courier: booking the rider already fulfilled it in Shopify, so
+    // handing it over only closes it here (nothing to send to Shopify).
+    if (order.delivery_option === 'sameday' && order.shopify_fulfillment_status === 'FULFILLED') {
+      await db.from('orders').update({ internal_status: 'fulfilled' }).eq('id', id);
+      await audit({
+        orderId: id, actorId: gate.staff.id, actorName: gate.staff.fullName,
+        eventType: 'handed_to_courier_fulfilled', details: { alreadyFulfilledInShopify: true },
+      });
+      await db.from('scheduled_jobs').update({ status: 'cancelled' })
+        .eq('order_id', id).eq('kind', 'reminder_1h').eq('status', 'pending');
+      return NextResponse.json({ ok: true, shopifyStatus: 'FULFILLED', internalStatus: 'fulfilled' });
+    }
     return NextResponse.json({ error: 'No open fulfillment orders — nothing to fulfil' }, { status: 400 });
   }
 
@@ -106,8 +118,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     console.error('[fulfill] post-action sync failed (webhook will reconcile)', err);
   }
 
-  const { data: fresh } = await db.from('orders')
+  let { data: fresh } = await db.from('orders')
     .select('internal_status, shopify_fulfillment_status').eq('id', id).single();
+  // The sync keeps a same-day courier order live while Shopify says FULFILLED;
+  // staff have just handed it over, so close it here.
+  if (order.delivery_option === 'sameday' && fresh?.shopify_fulfillment_status === 'FULFILLED' && fresh.internal_status !== 'fulfilled') {
+    await db.from('orders').update({ internal_status: 'fulfilled' }).eq('id', id);
+    fresh = { ...fresh, internal_status: 'fulfilled' };
+  }
   return NextResponse.json({
     ok: true,
     shopifyStatus: fresh?.shopify_fulfillment_status ?? result.status,

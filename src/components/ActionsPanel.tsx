@@ -330,6 +330,26 @@ function FulfillModal({ order, groups, lineItems, initialTracking, onClose, onCo
 
   const anySelected = Object.values(quantities).some((v) => v > 0);
 
+  // Same-day courier: booking the rider already fulfilled it in Shopify, so
+  // there is nothing to pick here, only "it's gone with the rider".
+  if (openGroups.length === 0 && order.delivery_option === 'sameday' && order.shopify_fulfillment_status === 'FULFILLED') {
+    return (
+      <Modal onClose={onClose} title="Handed to the rider?">
+        <p className="text-sm text-stone-600">
+          The courier booking already marked this order fulfilled in Shopify and sent the customer their tracking link.
+          Confirm the rider has collected it, and it leaves the board.
+        </p>
+        <div className="mt-4 flex gap-2">
+          <button onClick={onClose} className="min-h-11 flex-1 rounded-lg border border-stone-200 py-2.5 text-sm">Cancel</button>
+          <button onClick={() => onConfirm({})} disabled={busy}
+            className="min-h-11 flex-1 rounded-lg bg-cocoa-700 py-2.5 text-sm font-medium text-white disabled:opacity-60">
+            {busy ? 'Updating…' : 'Yes, the rider has it'}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal onClose={onClose} title="Mark fulfilled?">
       <p className="text-sm text-stone-600">

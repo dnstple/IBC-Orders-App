@@ -119,7 +119,9 @@ export function slotTimeRange(startIso: string | null, endIso: string | null): s
 export function nativeStatus(o: OrderRow): string {
   if (o.cancelled_at) return 'Cancelled';
   if (o.financial_status === 'REFUNDED') return 'Refunded';
-  if (o.shopify_fulfillment_status === 'FULFILLED') return 'Fulfilled';
+  // A same-day courier order is FULFILLED in Shopify as soon as the rider is
+  // booked; until staff hand it over it shows its real stage instead.
+  if (o.shopify_fulfillment_status === 'FULFILLED' && (o.internal_status === 'fulfilled' || !isSameDayCourier(o))) return 'Fulfilled';
   if (o.internal_status === 'ready_for_pickup') return 'Ready for pickup';
   if (o.shopify_fulfillment_status === 'PARTIALLY_FULFILLED') return 'Partially fulfilled';
   if (o.internal_status === 'courier_booked') return 'Courier booked';

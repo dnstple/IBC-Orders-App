@@ -268,8 +268,17 @@ export async function syncOrderFromShopify(orderGid: string): Promise<SyncResult
   const pickupReadyInShopify = o.fulfillmentOrders.nodes.some(
     (f) => f.deliveryMethod?.methodType === 'PICK_UP' && f.status === 'IN_PROGRESS'
   );
+  // Same-day courier orders: booking the rider (Gophr, via the scheduler)
+  // creates the Shopify fulfilment straight away, seconds after the order is
+  // placed, so "FULFILLED" there only means "rider booked". The order still has
+  // to be made and handed over, so it stays live until staff mark it fulfilled
+  // here, or its delivery day has passed (Dec 2026: #1176 vanished on arrival).
+  const courierHeld =
+    shopifyFulfilledButCourierPending(fulfilAttrs.option, derived.operationalDate) &&
+    o.displayFulfillmentStatus === 'FULFILLED' && internalStatus !== 'fulfilled';
   if (o.cancelledAt) internalStatus = refunded ? 'refunded' : 'cancelled';
   else if (refunded) internalStatus = 'refunded';
+  else if (courierHeld) { /* keep staff progress: new / acknowledged / preparing / packed */ }
   else if (o.displayFulfillmentStatus === 'FULFILLED') internalStatus = 'fulfilled';
   else if (internalStatus === 'fulfilled' && o.displayFulfillmentStatus !== 'FULFILLED') {
     // Shopify-side change (e.g. fulfilment cancelled) — reopen for staff.
@@ -507,3 +516,12 @@ async function reconcileReminderJob(
 }
 
 export { isDemoOrder } from '@/lib/demo';
+
+/**
+ * True for a same-day courier order whose delivery day is today or later:
+ * Shopify's FULFILLED then means "rider booked", not "handed over".
+ */
+export function shopifyFulfilledButCourierPending(option: string | null | undefined, operationalDate: string | null | undefined, now = new Date()): boolean {
+  if (option !== 'sameday') return false;
+  return !operationalDate || operationalDate >= londonDateKey(now);
+}
