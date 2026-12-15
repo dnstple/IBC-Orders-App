@@ -78,6 +78,12 @@ const isSpreadLine = (l: SlipLineInput) => /\bspreads?\b/i.test(l.title);
 const isChocolatesLine = (l: SlipLineInput) => isGiftBoxLine(l) || /^(pralines?|truffles?)\b/i.test(l.title.trim());
 const isHiddenLine = (l: SlipLineInput) => Boolean(l.sku && l.sku.toUpperCase().startsWith('IBC-DEL-')) || l.quantity <= 0;
 
+const isHamperHeaderLine = (l: SlipLineInput, all: SlipLineInput[]) => {
+  if (!prop(l, '_IBC Bundle Items') && !prop(l, 'Bundle ID')) return false;
+  const group = prop(l, '_Bundle Group') ?? prop(l, 'Bundle ID');
+  return Boolean(group) && all.some((o) => o !== l && prop(o, '_Bundle Group') === group);
+};
+
 /** Properties that are shown some other way, or are shop bookkeeping. */
 const HANDLED_PROPS = /^(personalised message|triple chocolate choice|gift box (limit|selection|pieces))$/i;
 const JUNK_PROP = /^_|linked.*key|\bsku\b|variant\s*id/i;
@@ -203,7 +209,10 @@ function giftBoxItem(line: SlipLineInput, input: SlipOrderInput, warnings: strin
 
 export function buildOrderSlip(input: SlipOrderInput): SlipContent {
   const warnings: string[] = [];
-  const lines = input.lines.filter((l) => !isHiddenLine(l));
+  const visible = input.lines.filter((l) => !isHiddenLine(l));
+  // The hamper builder adds a header line ("Italian Bear Chocolate Hamper — Large") that repeats every
+  // item in long text. Each item already has its own line in the same bundle group, so the header goes.
+  const lines = visible.filter((l) => !isHamperHeaderLine(l, visible));
   const hasMessageLine = lines.some(isMessageLine);
 
   // Keep add-ons (toppings, messages) right under the cake they belong to.

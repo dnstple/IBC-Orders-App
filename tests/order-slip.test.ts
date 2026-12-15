@@ -292,3 +292,30 @@ describe('fridge note', () => {
     expect(slip.careNotes.filter((n) => n === FRIDGE_NOTE)).toHaveLength(1);
   });
 });
+
+describe('hamper builder header line', () => {
+  const G = { name: '_Bundle Group', value: 'ibc-1-abc' };
+  const header = line({
+    title: 'Italian Bear Chocolate Hamper',
+    variantTitle: 'Large',
+    properties: [
+      { name: 'Bundle ID', value: 'ibc-1-abc' }, G,
+      { name: 'Cakes', value: '1 × Christmas Panettone' },
+      { name: 'Choose five treats', value: '2 × Chocolate Spoon — Dark' },
+      { name: '_IBC Bundle Items', value: '[]' },
+    ],
+  });
+  const basket = line({ title: 'Wicker Basket', variantTitle: 'Large', properties: [G] });
+  const spoon = line({ title: 'Chocolate Spoon', variantTitle: 'Dark', quantity: 2, properties: [G], allergens: { variantAllergens: ['Soy'] } });
+
+  it('leaves the header off when its items have their own lines (order #1194)', () => {
+    const slip = buildOrderSlip({ orderNumber: '#1194', lines: [spoon, basket, header] });
+    expect(slip.items.map((i) => i.title)).toEqual(['Chocolate Spoon', 'Wicker Basket']);
+    expect(renderSlipHtml(slip, { fontBase: '/fonts' })).not.toContain('Choose five treats');
+  });
+
+  it('keeps the header if it is the only line of its hamper', () => {
+    const slip = buildOrderSlip({ orderNumber: '#1', lines: [header] });
+    expect(slip.items.map((i) => i.title)).toEqual(['Italian Bear Chocolate Hamper']);
+  });
+});
