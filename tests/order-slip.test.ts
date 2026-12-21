@@ -319,3 +319,18 @@ describe('hamper builder header line', () => {
     expect(slip.items.map((i) => i.title)).toEqual(['Italian Bear Chocolate Hamper']);
   });
 });
+
+describe('printing several slips at once', () => {
+  it('puts every slip on its own label in one document', async () => {
+    const { combineSlipHtml } = await import('@/lib/order-slip-html');
+    const a = renderSlipHtml(buildOrderSlip({ orderNumber: '#1', lines: [line({ title: 'Big Block' })] }));
+    const b = renderSlipHtml(buildOrderSlip({ orderNumber: '#2', lines: [line({ title: 'Chocolate Spoon' })] }));
+    const both = combineSlipHtml([a, b]);
+    expect(both.match(/<div class="slip">/g)).toHaveLength(2);
+    expect(both).toContain('Order #1');
+    expect(both).toContain('Order #2');
+    expect(both).toContain('break-before: page');
+    expect(both.match(/@page/g)).toHaveLength(1);
+    expect(combineSlipHtml([a])).toBe(a);
+  });
+});

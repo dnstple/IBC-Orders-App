@@ -11,6 +11,8 @@ import { quickLinesByOrder, type QuickLine } from '@/lib/quick-view';
 import { useOrderSheet } from '@/hooks/useOrderSheet';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { QuickItems } from '@/components/QuickItems';
+import { combineSlipHtml } from '@/lib/order-slip-html';
+import { printHtml } from '@/lib/print-pdf';
 
 /**
  * Today's sheet: every order added with + on one page — who it's for and
@@ -53,9 +55,10 @@ export function OrderSheet() {
         <h2 className="mr-auto text-base font-semibold text-cocoa-900">
           📋 Today&apos;s sheet <span className="font-normal text-stone-400">· {sheet.ids.length}</span>
         </h2>
+        <PrintAllSlips orders={ordered} />
         <button onClick={() => window.print()} disabled={ordered.length === 0}
           className="min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500 disabled:opacity-50">
-          Print
+          Print sheet
         </button>
         <button onClick={() => { if (confirm("Take every order off today's sheet?")) sheet.clear(); }} disabled={sheet.ids.length === 0}
           className="min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-stone-600 hover:border-red-300 disabled:opacity-50">
@@ -128,5 +131,77 @@ export function SheetOrder({ order, lines, onRemove }: { order: OrderRow; lines:
         <QuickItems orderId={order.id} lines={lines} label={`Items in ${op.orderNumber}`} />
       </div>
     </section>
+  );
+}
+
+/**
+ * Every order slip on the sheet in one print job, one 4×6 label each, in
+ * sheet order. Slips that fail are named; the rest still print.
+ */
+function PrintAllSlips({ orders }: { orders: OrderRow[] }) {
+  const [progress, setProgress] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<Array<{ order: string; text: string }>>([]);
+
+  async function printAll() {
+    if (progress || orders.length === 0) return;
+    setFailed([]);
+    setWarnings([]);
+    const html: Array<string | null> = new Array(orders.length).fill(null);
+    const bad: string[] = [];
+    const warn: Array<{ order: string; text: string }> = [];
+    let done = 0;
+    let next = 0;
+    setProgress(`Getting slips… 0 of ${orders.length}`);
+    // A few at a time: each slip reads the order and allergens from Shopify.
+    const worker = async () => {
+      while (next < orders.length) {
+        const i = next++;
+        const o = orders[i];
+        try {
+          const res = await fetch(`/api/orders/${o.id}/slip`, { cache: 'no-store' });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.html) throw new Error();
+          html[i] = json.html;
+          for (const w of (json.warnings ?? []) as string[]) warn.push({ order: o.order_number, text: w });
+        } catch {
+          bad.push(o.order_number);
+        }
+        done += 1;
+        setProgress(`Getting slips… ${done} of ${orders.length}`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    setProgress(null);
+    setFailed(bad);
+    setWarnings(warn);
+    const ok = html.filter((h): h is string => Boolean(h));
+    if (ok.length) printHtml(combineSlipHtml(ok));
+  }
+
+  return (
+    <>
+      <button onClick={printAll} disabled={Boolean(progress) || orders.length === 0}
+        className="min-h-11 rounded-lg bg-cocoa-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60">
+        {progress ?? `🧾 Print all slips (${orders.length})`}
+      </button>
+      {(failed.length > 0 || warnings.length > 0) && (
+        <div className="basis-full space-y-2">
+          {failed.length > 0 && (
+            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-red-200">
+              Couldn&apos;t get the slip for {failed.join(', ')}. The others printed. Try again, or print those from the order.
+            </p>
+          )}
+          {warnings.length > 0 && (
+            <div role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+              <p className="font-semibold">Check the allergens before these go in the box (not printed on the slips):</p>
+              <ul className="mt-1 list-disc space-y-1 pl-4">
+                {warnings.map((w, i) => <li key={i}><b>{w.order}</b>: {w.text}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
