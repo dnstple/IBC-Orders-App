@@ -146,11 +146,16 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const allOpen = allIds.length > 0 && allIds.every((id) => expanded.has(id));
   const todayIds = days.filter((d) => d.dateKey <= todayKey).flatMap((d) => d.orders.map((o) => o.id));
 
+  // Quick view and Today's sheet are for packing deliveries; pickups keep the plain tiles.
+  const sheetTools = board === 'deliveries';
+
   const card = (o: OrderRow) => (
     <OrderCard
       key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()}
-      lines={quickLines[o.id] ?? []} expanded={expanded.has(o.id)} onToggleExpanded={() => toggleExpanded(o.id)}
-      onSheet={sheet.ids.includes(o.id)} onToggleSheet={() => sheet.toggle(o.id)}
+      {...(sheetTools && {
+        lines: quickLines[o.id] ?? [], expanded: expanded.has(o.id), onToggleExpanded: () => toggleExpanded(o.id),
+        onSheet: sheet.ids.includes(o.id), onToggleSheet: () => sheet.toggle(o.id),
+      })}
     />
   );
 
@@ -191,7 +196,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </button>
         </div>
       )}
-      {allIds.length > 0 && (
+      {sheetTools && allIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/sheet"
@@ -206,7 +211,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
               onClick={() => sheet.addMany(todayIds)}
               className="min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
             >
-              + Add today&apos;s {board === 'pickups' ? 'pickups' : 'deliveries'} ({todayIds.length})
+              + Add today&apos;s deliveries ({todayIds.length})
             </button>
           )}
           <button
