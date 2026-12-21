@@ -10,6 +10,8 @@ import { toast } from '@/components/Toaster';
 import { CopyTrackingButton } from '@/components/CopyTrackingButton';
 import type { TileFlags } from '@/lib/tile-flags';
 import { shipBy, shipDayLabel, type ShipState } from '@/lib/ship-by';
+import type { QuickLine } from '@/lib/quick-view';
+import { QuickItems } from '@/components/QuickItems';
 
 interface Props {
   order: OrderRow;
@@ -19,6 +21,13 @@ interface Props {
   /** Hide the date line when the surrounding group already shows the day. */
   showDate?: boolean;
   onActioned?: () => void;
+  /** Quick view: the order's items, shown under the tile when expanded. */
+  lines?: QuickLine[];
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
+  /** Today's sheet: whether the order is on it, and the + / ✓ button. */
+  onSheet?: boolean;
+  onToggleSheet?: () => void;
 }
 
 /**
@@ -26,7 +35,9 @@ interface Props {
  * ("Guest customer", "Pickup time unavailable", "Order total unavailable")
  * instead of breaking the list. No fixed widths — safe in any grid column.
  */
-export function OrderCard({ order, itemCount, flags, showDate = true, onActioned }: Props) {
+export function OrderCard({
+  order, itemCount, flags, showDate = true, onActioned, lines, expanded = false, onToggleExpanded, onSheet = false, onToggleSheet,
+}: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -293,6 +304,43 @@ export function OrderCard({ order, itemCount, flags, showDate = true, onActioned
       {op.isCancelled && (
         <div className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
           Cancelled — manage refunds in Shopify
+        </div>
+      )}
+
+      {/* Quick view: every item in the order, without opening it */}
+      {expanded && lines && (
+        <div className="mt-3 rounded-lg bg-cocoa-50 px-2 py-2">
+          <QuickItems orderId={order.id} lines={lines} label={`Items in ${op.orderNumber}`} />
+        </div>
+      )}
+
+      {(onToggleExpanded || onToggleSheet) && (
+        <div className="mt-3 flex gap-2">
+          {onToggleExpanded && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onToggleExpanded(); }}
+              aria-expanded={expanded}
+              className="min-h-10 flex-1 rounded-lg border border-cocoa-100 px-3 py-1.5 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
+            >
+              {expanded ? 'Hide items ▴' : 'Quick view ▾'}
+            </button>
+          )}
+          {onToggleSheet && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onToggleSheet(); }}
+              aria-pressed={onSheet}
+              title={onSheet ? "Take off today's sheet" : "Add to today's sheet"}
+              className={`min-h-10 rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ${
+                onSheet
+                  ? 'bg-cocoa-700 text-white ring-cocoa-700 hover:bg-cocoa-600'
+                  : 'bg-white text-cocoa-700 ring-cocoa-100 hover:ring-cocoa-500'
+              }`}
+            >
+              {onSheet ? '✓ On sheet' : '+ Sheet'}
+            </button>
+          )}
         </div>
       )}
 

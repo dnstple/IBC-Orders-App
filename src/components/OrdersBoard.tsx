@@ -10,6 +10,9 @@ import { OrderCard } from '@/components/OrderCard';
 import { tileFlagsByOrder, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
+import { useOrderSheet } from '@/hooks/useOrderSheet';
+import { quickLinesByOrder, type QuickLine } from '@/lib/quick-view';
+import Link from 'next/link';
 
 const GRID = 'grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))]';
 const RETRY_DELAYS = [2000, 8000]; // limited backoff — never infinite
@@ -24,6 +27,9 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [tileFlags, setTileFlags] = useState<Record<string, TileFlags>>({});
+  const [quickLines, setQuickLines] = useState<Record<string, QuickLine[]>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const sheet = useOrderSheet();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastGoodAt, setLastGoodAt] = useState<Date | null>(null);
   const retryCount = useRef(0);
@@ -52,9 +58,9 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
       if (ids.length) {
         const { data: li } = await supabase
           .from('order_line_items')
-          .select('order_id, quantity, sku, title, properties')
+          .select('order_id, quantity, refunded_quantity, sku, title, variant_title, properties')
           .in('order_id', ids);
-        const lines = (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'sku' | 'title' | 'properties'>[];
+        const lines = (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'refunded_quantity' | 'sku' | 'title' | 'variant_title' | 'properties'>[];
         const counts: Record<string, number> = {};
         for (const item of lines) {
           if (isDeliveryChargeLine(item.sku)) continue; // the charge is not a thing
@@ -62,6 +68,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
         }
         setItemCounts(counts);
         setTileFlags(tileFlagsByOrder(lines));
+        setQuickLines(quickLinesByOrder(lines));
       }
     } catch (err) {
       const message = !navigator.onLine
@@ -129,6 +136,24 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
 
   const todayKey = londonDateKey(new Date());
 
+  const toggleExpanded = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  const allIds = [...undated, ...days.flatMap((d) => d.orders)].map((o) => o.id);
+  const allOpen = allIds.length > 0 && allIds.every((id) => expanded.has(id));
+  const todayIds = days.filter((d) => d.dateKey <= todayKey).flatMap((d) => d.orders.map((o) => o.id));
+
+  const card = (o: OrderRow) => (
+    <OrderCard
+      key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()}
+      lines={quickLines[o.id] ?? []} expanded={expanded.has(o.id)} onToggleExpanded={() => toggleExpanded(o.id)}
+      onSheet={sheet.ids.includes(o.id)} onToggleSheet={() => sheet.toggle(o.id)}
+    />
+  );
+
   if (orders === null && loadError) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-800">
@@ -166,6 +191,34 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </button>
         </div>
       )}
+      {allIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/sheet"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-cocoa-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cocoa-600"
+          >
+            📋 Today&apos;s sheet
+            <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{sheet.ids.length}</span>
+          </Link>
+          {todayIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => sheet.addMany(todayIds)}
+              className="min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
+            >
+              + Add today&apos;s {board === 'pickups' ? 'pickups' : 'deliveries'} ({todayIds.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded(allOpen ? new Set() : new Set(allIds))}
+            className="ml-auto min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
+          >
+            {allOpen ? 'Hide all items ▴' : 'Show all items ▾'}
+          </button>
+        </div>
+      )}
+
       {days.length === 0 && undated.length === 0 && (
         <div className="rounded-xl border border-cocoa-100 bg-white p-10 text-center text-stone-500">
           No open {board === 'pickups' ? 'pickup' : 'delivery'} orders. 🎉
@@ -180,7 +233,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </h2>
           <div className={GRID}>
             {undated.map((o) => (
-              <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()} />
+              card(o)
             ))}
           </div>
         </section>
@@ -200,7 +253,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
             </h2>
             <div className={GRID}>
               {dayOrders.map((o) => (
-                <OrderCard key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()} />
+                card(o)
               ))}
             </div>
           </section>
