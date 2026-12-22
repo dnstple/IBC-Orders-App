@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 /**
- * Automatic reconciliation sync (call every minute from the external cron;
+ * Automatic reconciliation sync (called from the external cron, every 5–15 minutes;
  * it self-throttles to app_settings.sync_state.interval_minutes, default 3).
  * Webhooks remain the real-time path; this catches anything missed, using
  * Shopify updated_at so it never re-reads full history.
@@ -26,7 +26,15 @@ export async function GET(req: NextRequest) {
     last_error?: string | null; interval_minutes?: number;
   };
 
-  const interval = Math.max(1, Number(state.interval_minutes ?? 3));
+  // Overnight (London 23:00–07:00) the shops are shut and webhooks still bring
+  // orders in live, so the safety-net sync only needs to run hourly. This
+  // keeps Vercel compute down.
+  const londonHour = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false })
+      .format(new Date())
+  );
+  const overnight = londonHour >= 23 || londonHour < 7;
+  const interval = Math.max(overnight ? 60 : 1, Number(state.interval_minutes ?? 3));
   const now = Date.now();
 
   if (state.last_success && now - new Date(state.last_success).getTime() < interval * 60000 - 15000) {
