@@ -20,7 +20,9 @@ beforeAll(async () => {
     create table staff_profiles (id uuid primary key); create table orders (id uuid primary key);
     create function is_active_staff() returns boolean language sql as 'select true';
     insert into orders values ('${order}');`);
-  await db.exec(readFileSync('supabase/migrations/0009_shop_printing.sql', 'utf8'));
+  for (const m of ['0009_shop_printing', '0010_shop_printing_labels']) {
+    await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
+  }
 });
 
 beforeEach(async () => {
@@ -70,6 +72,19 @@ describe('shop printing database', () => {
     const put = () => db.query(`insert into print_jobs (station_id, kind, order_id) values ($1, 'slip', $2)`, [station, order]);
     await put();
     await expect(put()).rejects.toThrow(/unique/);
+  });
+
+  it('allows one waiting label per order, alongside its slip', async () => {
+    const put = (kind: string) => db.query(`insert into print_jobs (station_id, kind, order_id) values ($1, $2, $3)`, [station, kind, order]);
+    await put('slip');
+    await put('label');
+    await expect(put('label')).rejects.toThrow(/unique/);
+  });
+
+  it('cancels and wipes anything waiting when the Mac is replaced or turned off', async () => {
+    const id = await add();
+    await db.exec('update print_stations set revoked_at = now()');
+    expect(await job(id)).toMatchObject({ status: 'expired', pdf_base64: null });
   });
 
   it('lets the public key use only the two functions, and hides secrets from staff', async () => {

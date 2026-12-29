@@ -1,6 +1,7 @@
 # Printing at the shop from any device
 
 "Print slip at the shop" on an order prints the packing slip on the Munbyn, through the Mac it is plugged into.
+"Print label at the shop" on the shipping label page does the same with the label already bought (`print-label`). It never buys one.
 
 1. `POST /api/orders/[id]/print-slip` builds the slip as a PDF (`src/lib/order-slip-pdf.ts`) and adds a row to `print_jobs`.
 2. A small background program on the Mac (`src/lib/mac-print-script.ts`) asks the database for work every 10 seconds, or
@@ -18,6 +19,7 @@
 - Slips waiting more than 12 hours are cancelled, so old ones don't print when the Mac is switched back on.
 - If the printer doesn't respond for a minute, the job is cancelled and staff are told, so a retry can't print two.
 - "Printed" means the Mac handed the whole slip to the printer. It can't see a jam or a label that came out blank.
+- Labels must already be label-sized (`src/lib/label-pdf-check.ts`). Anything else is refused, not shrunk, so postage always scans.
 - Emoji can't be printed: they are left off and staff are warned.
 - "Set up again" makes a new key and retires the old one. "Turn off" stops all shop printing.
 - On the Mac, everything is in `~/Library/Application Support/IBC Print` (`log.txt` is the log). To remove it, run

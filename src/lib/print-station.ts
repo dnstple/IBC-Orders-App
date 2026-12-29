@@ -12,3 +12,30 @@ export async function activeStation(): Promise<{ id: string; name: string } | nu
     .order('created_at', { ascending: false }).limit(1).maybeSingle();
   return data;
 }
+
+/** Nothing was queued because the same print finished a moment ago. */
+export class JustPrintedError extends Error {}
+
+/** Queue a print for an order. One already waiting is reused, so a double tap prints once. */
+export async function queueOrderPrint(job: {
+  stationId: string; kind: 'slip' | 'label'; orderId: string; orderNumber: string; pdf: Uint8Array;
+  staff: { id: string; fullName: string | null };
+}): Promise<string> {
+  const db = supabaseAdmin();
+  const { data, error } = await db.from('print_jobs').insert({
+    station_id: job.stationId,
+    kind: job.kind,
+    order_id: job.orderId,
+    order_number: job.orderNumber,
+    pdf_base64: Buffer.from(job.pdf).toString('base64'),
+    requested_by: job.staff.id,
+    requested_by_name: job.staff.fullName,
+  }).select('id').single();
+  if (data) return data.id;
+  if (error?.code !== '23505') throw error ?? new Error('no job returned');
+
+  const { data: live } = await db.from('print_jobs').select('id')
+    .eq('order_id', job.orderId).eq('kind', job.kind).in('status', ['queued', 'printing']).limit(1).maybeSingle();
+  if (!live) throw new JustPrintedError(`That ${job.kind} has just been printed. Press again if you need another.`);
+  return live.id;
+}

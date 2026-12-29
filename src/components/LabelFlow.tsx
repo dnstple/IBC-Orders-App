@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OrderRow, ShippingLabelRow } from '@/types/db';
 import { PrintSlipButton } from '@/components/PrintSlipButton';
+import { PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 import { validatePackage, buildDemoLabelPdf, type PackageErrors } from '@/lib/shipping-label';
 import { isDemoOrder } from '@/lib/demo';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -425,7 +426,7 @@ function FailedScreen({ message }: { message: string | null }) {
   );
 }
 
-/* ── Step 4: print from the computer to the USB Munbyn ─────────────────── */
+/* ── Step 4: print on the shop Mac's Munbyn, or from this computer ─────── */
 function PrintScreen({ order, label }: { order: OrderRow; label: ShippingLabelRow }) {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [file, setFile] = useState<Blob | null>(null);
@@ -433,6 +434,7 @@ function PrintScreen({ order, label }: { order: OrderRow; label: ShippingLabelRo
   const [printClicked, setPrintClicked] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [firstTime, setFirstTime] = useState(false);
+  const shop = useShopPrinter();
 
   useEffect(() => {
     const p = detectPlatform();
@@ -473,6 +475,34 @@ function PrintScreen({ order, label }: { order: OrderRow; label: ShippingLabelRo
     </div>
   );
 
+  const shopPrint = shop.station && (
+    <>
+      <button
+        onClick={() => void shop.send(`/api/orders/${order.id}/print-label`)}
+        disabled={shop.progress?.tone === 'busy'}
+        className="mt-3 block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60"
+      >
+        🖨  Print label at the shop
+      </button>
+      {shop.progress && (
+        <p role="status" className={`mt-2 text-base ${PROGRESS_CLASS[shop.progress.tone]}`}>{shop.progress.text}</p>
+      )}
+      <p className="mt-3 text-sm text-stone-600">
+        It comes out of the label printer in the shop. Stick it flat on top of the box, then press <strong>Done</strong>.
+        Printing again is safe: it&apos;s the same label and <strong>never buys a new one</strong>.
+      </p>
+    </>
+  );
+
+  if (platform === 'tablet' && shopPrint) {
+    return (
+      <div className="space-y-4">
+        {bought}
+        <div className="rounded-2xl border-2 border-cocoa-300 bg-white p-5 shadow-sm">{shopPrint}</div>
+      </div>
+    );
+  }
+
   if (platform === 'tablet') {
     return (
       <div className="space-y-4">
@@ -499,12 +529,18 @@ function PrintScreen({ order, label }: { order: OrderRow; label: ShippingLabelRo
             <p className="text-sm text-stone-500">Tracking <span className="font-mono">{label.tracking_number}</span></p>
           )}
         </div>
+        {shopPrint}
+        {shopPrint && (
+          <p className="mt-5 border-t border-stone-200 pt-4 text-sm font-semibold text-stone-700">Or use a printer plugged into this computer</p>
+        )}
         <button
           onClick={print}
           disabled={!file}
-          className="mt-3 block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60"
+          className={shopPrint
+            ? 'mt-2 min-h-11 w-full rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:border-cocoa-500 disabled:opacity-60'
+            : 'mt-3 block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60'}
         >
-          {file ? '🖨  Print label' : loadError ? 'Label not loaded' : 'Getting the label…'}
+          {file ? (shopPrint ? 'Print on this computer' : '🖨  Print label') : loadError ? 'Label not loaded' : 'Getting the label…'}
         </button>
         {loadError && (
           <p className="mt-2 text-sm text-red-700">
@@ -519,7 +555,7 @@ function PrintScreen({ order, label }: { order: OrderRow; label: ShippingLabelRo
         <button
           onClick={() => setSetupOpen(true)}
           className={`mt-3 w-full rounded-xl px-4 py-2.5 text-sm font-semibold ${
-            firstTime
+            firstTime && !shopPrint
               ? 'bg-sky-100 text-sky-900 ring-2 ring-sky-300 hover:bg-sky-200'
               : 'text-sky-800 underline hover:bg-sky-50'
           }`}
