@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
 import { sanitizePackages, PACKAGES_SETTING_KEY } from '@/lib/packages';
+import { isStationOnline, PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 
 interface Setting { key: string; value: Record<string, unknown> }
 
@@ -24,6 +25,7 @@ export function SettingsPanel({ role, settings, myPrefs }: {
       {role === 'admin' && <StaffAccessSection />}
       {role !== 'staff' && <AlertTimingsSection settings={settings} />}
       {role !== 'staff' && <PackagesSection settings={settings} />}
+      {role !== 'staff' && <ShopPrinterSection isAdmin={role === 'admin'} />}
       {role === 'admin' && <WriteErrorsSection />}
       <section className="rounded-xl border border-cocoa-100 bg-white p-5">
         <h2 className="font-semibold">Account</h2>
@@ -373,6 +375,88 @@ function WriteErrorsSection() {
           </button>
         </div>
       ))}
+    </section>
+  );
+}
+
+/* ── Shop printer: the Mac that prints slips for every device ─────────── */
+function ShopPrinterSection({ isAdmin }: { isAdmin: boolean }) {
+  const { station, progress, send, refresh } = useShopPrinter();
+  const [command, setCommand] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => void refresh(), 15_000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  async function setUp() {
+    if (station && !confirm('This makes a new command. The Mac set up now will stop printing until you run it. Carry on?')) return;
+    setMsg(null);
+    setCopied(false);
+    const res = await fetch('/api/print-station', { method: 'POST' });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.command) return setMsg(json.error ?? 'Couldn\'t set it up.');
+    setCommand(json.command);
+    void refresh();
+  }
+
+  async function turnOff() {
+    if (!confirm('Stop the shop Mac printing slips?')) return;
+    const res = await fetch('/api/print-station', { method: 'DELETE' });
+    setCommand(null);
+    setMsg(res.ok ? 'Turned off.' : 'Couldn\'t turn it off.');
+    void refresh();
+  }
+
+  async function copy() {
+    if (!command) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+    } catch {
+      setMsg('Select the command and copy it by hand.');
+    }
+  }
+
+  const online = station ? isStationOnline(station) : false;
+  const status = !station ? 'Not set up'
+    : online ? `Ready${station.printer ? ` · ${station.printer}` : ''}`
+      : station.last_seen_at ? `Offline since ${new Date(station.last_seen_at).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' })}`
+        : 'Waiting for the Mac to connect';
+  const button = 'min-h-11 rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium hover:border-cocoa-500 disabled:opacity-60';
+
+  return (
+    <section className="rounded-xl border border-cocoa-100 bg-white p-5">
+      <h2 className="font-semibold">Shop printer</h2>
+      <p className="mt-1 text-xs text-stone-500">
+        Lets any phone or computer print order slips on the label printer in the shop, through the Mac it&apos;s plugged into.
+      </p>
+      <p className={`mt-3 text-sm font-medium ${online ? 'text-emerald-700' : 'text-stone-600'}`}>{status}</p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {station && (
+          <button className={button} disabled={progress?.tone === 'busy'} onClick={() => void send('/api/print-station/test')}>Print a test slip</button>
+        )}
+        {isAdmin && <button className={button} onClick={setUp}>{station ? 'Set up again' : 'Set up the Mac'}</button>}
+        {isAdmin && station && <button className={`${button} text-red-700`} onClick={turnOff}>Turn off</button>}
+        {msg && <span className="text-sm text-stone-500">{msg}</span>}
+      </div>
+      {progress && <p role="status" className={`mt-2 text-sm ${PROGRESS_CLASS[progress.tone]}`}>{progress.text}</p>}
+
+      {command && (
+        <div className="mt-4 rounded-lg bg-stone-50 p-4 ring-1 ring-stone-200">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-stone-700">
+            <li>On the shop Mac, open this page and press <b>Copy</b>.</li>
+            <li>Press <b>Cmd + Space</b>, type <b>Terminal</b> and press Return.</li>
+            <li>Paste with <b>Cmd + V</b>, then press Return. Wait for <b>DONE</b>.</li>
+          </ol>
+          <code className="mt-3 block select-all break-all rounded bg-white p-3 text-xs ring-1 ring-stone-200">{command}</code>
+          <button className={`${button} mt-3 bg-white`} onClick={copy}>{copied ? '✓ Copied' : 'Copy'}</button>
+          <p className="mt-2 text-xs text-stone-500">The command works like a password for the printer. It&apos;s only shown now, so don&apos;t share it.</p>
+        </div>
+      )}
     </section>
   );
 }

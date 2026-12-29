@@ -227,11 +227,18 @@ function SlipScreen({ order }: { order: OrderRow }) {
         on top of the items — not on the outside.
       </p>
       {platform === 'tablet' ? (
-        <p className="mt-4 rounded-xl bg-sky-50 p-4 text-base text-sky-900 ring-1 ring-sky-200">
-          Printing only works from the <strong>computer next to the Munbyn</strong>. Open this order
+        <div className="mt-4">
+        <PrintSlipButton
+          orderId={order.id}
+          shopOnly
+          className="block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60"
+        />
+        <p className="mt-3 rounded-xl bg-sky-50 p-4 text-base text-sky-900 ring-1 ring-sky-200">
+          Printing from here only works from the <strong>computer next to the Munbyn</strong>. Open this order
           ({order.order_number}) there and click <strong>Print order slip</strong>, put the slip in the box,
           then tap <strong>Next</strong> here.
         </p>
+        </div>
       ) : (
         <div className="mt-4">
           <PrintSlipButton

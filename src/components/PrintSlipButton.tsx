@@ -2,16 +2,31 @@
 
 import { useState } from 'react';
 import { printHtml } from '@/lib/print-pdf';
+import { PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 
 /**
  * Prints the "YOUR ORDER" slip that goes in the box, on the same Munbyn as
- * the shipping label. Allergen problems found on the website show here for
+ * the shipping label: from this computer, or on the Mac in the shop from
+ * any device once that's set up in Settings. Allergen problems found on the website show here for
  * staff — they are never printed on the customer's slip.
  */
-export function PrintSlipButton({ orderId, className }: { orderId: string; className: string }) {
+export function PrintSlipButton({ orderId, className, shopOnly = false }: {
+  orderId: string;
+  className: string;
+  /** Phones and iPads can't reach the Munbyn, so only offer the shop Mac. */
+  shopOnly?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+
+  const shop = useShopPrinter();
+
+  async function printAtShop() {
+    if (shop.progress?.tone === 'busy') return;
+    setError(null);
+    setWarnings(await shop.send(`/api/orders/${orderId}/print-slip`));
+  }
 
   async function print() {
     if (busy) return;
@@ -30,11 +45,27 @@ export function PrintSlipButton({ orderId, className }: { orderId: string; class
     }
   }
 
+  if (shopOnly && !shop.station) return null;
+
   return (
     <div>
-      <button className={className} disabled={busy} onClick={print}>
-        {busy ? 'Getting the slip…' : '🧾  Print order slip'}
-      </button>
+      {!shopOnly && (
+        <button className={className} disabled={busy} onClick={print}>
+          {busy ? 'Getting the slip…' : '🧾  Print order slip'}
+        </button>
+      )}
+      {shop.station && (
+        <button
+          className={shopOnly ? className : 'mt-2 min-h-11 w-full rounded-lg border border-stone-200 px-4 py-2 text-sm font-medium text-stone-700 hover:border-cocoa-500 disabled:opacity-60'}
+          disabled={shop.progress?.tone === 'busy'}
+          onClick={printAtShop}
+        >
+          🖨  Print slip at the shop
+        </button>
+      )}
+      {shop.progress && (
+        <p role="status" className={`mt-1 text-sm ${PROGRESS_CLASS[shop.progress.tone]}`}>{shop.progress.text}</p>
+      )}
       <p className="mt-1 text-xs text-stone-500">The slip goes <strong>inside</strong> the box, on top of the items.</p>
       {error && (
         <p role="alert" className="mt-1 text-sm text-red-700">

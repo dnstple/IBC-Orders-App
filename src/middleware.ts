@@ -44,6 +44,7 @@ export async function middleware(request: NextRequest) {
     pathname === '/api/login' ||
     pathname.startsWith('/api/webhooks') ||
     pathname.startsWith('/api/cron') ||
+    pathname === '/api/print-station/install' || // the Mac's installer: no secrets in it
     pathname.startsWith('/r/'); // tracked links + opt-out in visit emails
 
   if (!user && !isPublic) {
