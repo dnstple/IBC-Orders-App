@@ -206,5 +206,7 @@ export function macInstaller(supabaseUrl: string, anonKey: string): string {
   let s = put(INSTALLER, '@URL@', url);
   s = put(s, '@ANON@', anonKey);
   s = put(s, '@AGENT@', AGENT);
-  return put(s, '@PLIST@', PLIST);
+  s = put(s, '@PLIST@', PLIST);
+  // A Windows checkout gives this file CRLF endings, which bash on the Mac can't run.
+  return s.replace(/\r\n?/g, '\n');
 }
