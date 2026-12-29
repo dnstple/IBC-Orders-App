@@ -7,6 +7,7 @@ import { isPickupOrder, sortLeaveTime, sortDelivery, operationalDateKey, isUndat
 import { isSameDayCourier, isDeliveryChargeLine } from '@/lib/courier';
 import { dayGroupLabel, formatLondonDate, formatLondonFull, londonDateKey } from '@/lib/dates';
 import { OrderCard } from '@/components/OrderCard';
+import { FulfilledToday } from '@/components/FulfilledToday';
 import { tileFlagsByOrder, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
@@ -264,6 +265,8 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </section>
         );
       })}
+
+      <FulfilledToday board={board} refreshKey={lastGoodAt?.getTime() ?? 0} />
     </div>
   );
 }
