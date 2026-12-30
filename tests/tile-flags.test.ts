@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lineFlags, tileFlagsByOrder } from '@/lib/tile-flags';
+import { withoutBoxedHamperHeaders, lineFlags, tileFlagsByOrder } from '@/lib/tile-flags';
 
 const l = (title: string, sku: string | null = null, properties: Array<{ name: string; value: string }> = []) => ({ title, sku, properties });
 
@@ -14,13 +14,37 @@ describe('tile flags', () => {
     expect(lineFlags(l('Chocolate Cake', 'CAK-CHC-WHL', [{ name: 'Personalised message', value: '  ' }])).message).toBe(false);
   });
 
-  it('spots a hamper by its bundle properties', () => {
-    expect(lineFlags(l('Praline Hazelnut', null, [{ name: '_Bundle Group', value: 'b1' }])).hamper).toBe(true);
-    expect(lineFlags(l('Hamper', null, [{ name: 'Bundle ID', value: 'b1' }])).hamper).toBe(true);
+  // Lines as on the real orders: #1232 and #1221 (standard box), #1213 (basket
+  // paid for), #1194 (basket included at £0, header with no Packing).
+  const g = { name: '_Bundle Group', value: 'b1' };
+  const header = (packing?: string) => l('Italian Bear Chocolate Hamper', null, [
+    { name: 'Bundle ID', value: 'b1' }, g, { name: '_IBC Bundle Items', value: '[]' },
+    ...(packing ? [{ name: 'Packing', value: packing }] : [])]);
+  const treat = l('Almond Dragees 100g', 'DRA-ALM-100G-MLK', [g]);
+  const basket = l('Wicker Basket', null, [g]);
+  const flagged = (lines: ReturnType<typeof l>[]) =>
+    tileFlagsByOrder(lines.map((x) => ({ order_id: 'a', ...x }))).a.hamper;
+
+  it('treats a hamper in a standard box as an ordinary order, without its header', () => {
+    const lines = [treat, header('Standard box')];
+    expect(flagged(lines)).toBe(false);
+    expect(withoutBoxedHamperHeaders(lines)).toEqual([treat]);
   });
 
-  it('spots a hamper header by its items list, or a hamper by title', () => {
-    expect(lineFlags(l('IBC Hamper', null, [{ name: '_IBC Bundle Items', value: '[]' }])).hamper).toBe(true);
+  it('flags a hamper with a wicker basket, paid or included, and keeps its header', () => {
+    for (const lines of [[treat, basket, header('Large wicker basket')], [treat, basket, header()],
+      [treat, header('Small basket, the rest packed separately')]]) {
+      expect(flagged(lines)).toBe(true);
+      expect(withoutBoxedHamperHeaders(lines)).toEqual(lines);
+    }
+  });
+
+  it('keeps a header that is the only record of the hamper, and ignores a refunded basket', () => {
+    expect(withoutBoxedHamperHeaders([header('Standard box')])).toHaveLength(1);
+    expect(flagged([treat, { ...basket, quantity: 1, refunded_quantity: 1 } as typeof basket, header()])).toBe(false);
+  });
+
+  it('spots a hamper by title', () => {
     expect(lineFlags(l('Wicker Hamper Basket')).hamper).toBe(true);
     expect(lineFlags(l('Chocolate Hamperella')).hamper).toBe(false);
   });
@@ -33,7 +57,7 @@ describe('tile flags', () => {
     const flags = tileFlagsByOrder([
       { order_id: 'a', ...l('Chocolate Cake') },
       { order_id: 'a', ...l('Personalised message', 'CAK-PER') },
-      { order_id: 'b', ...l('Prosecco', null, [{ name: '_Bundle Group', value: 'x' }]) },
+      { order_id: 'b', ...l('Wicker Basket', null, [{ name: '_Bundle Group', value: 'x' }]) },
       { order_id: 'c', ...l('Truffle Dark') },
     ]);
     expect(flags).toEqual({

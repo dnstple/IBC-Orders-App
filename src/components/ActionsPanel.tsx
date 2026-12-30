@@ -1,5 +1,6 @@
 'use client';
 
+import { isBoxedHamperHeader } from '@/lib/tile-flags';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { OrderRow, FulfillmentGroupRow, LineItemRow, ShippingLabelRow } from '@/types/db';
@@ -305,8 +306,13 @@ function FulfillModal({ order, groups, lineItems, initialTracking, onClose, onCo
   const [notify, setNotify] = useState(true);
   const [tracking, setTracking] = useState(initialTracking ?? { number: '', company: '', url: '' });
 
-  const titleFor = (orderLineItemGid: string) =>
-    lineItems.find((li) => li.shopify_line_item_gid === orderLineItemGid)?.title ?? 'Item';
+  // Shopify still needs the hamper header fulfilled with the rest, so it keeps
+  // its row here, named for what it is when there is no basket.
+  const titleFor = (orderLineItemGid: string) => {
+    const line = lineItems.find((li) => li.shopify_line_item_gid === orderLineItemGid);
+    if (!line) return 'Item';
+    return isBoxedHamperHeader(line, lineItems) ? 'Standard box' : line.title;
+  };
 
   function submit() {
     const selections = openGroups

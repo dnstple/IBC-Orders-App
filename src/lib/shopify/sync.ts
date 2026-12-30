@@ -1,3 +1,4 @@
+import { withoutBoxedHamperHeaders } from '@/lib/tile-flags';
 import { shopifyGraphql, orderAdminUrl } from '@/lib/shopify/client';
 import { ORDER_FULL_QUERY } from '@/lib/shopify/queries';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -430,7 +431,7 @@ export async function syncOrderFromShopify(orderGid: string): Promise<SyncResult
   return {
     orderId, orderNumber: o.name, isNew, becamePaid,
     isPickup: method === 'pickup',
-    skippedStale: false, deleted: false, itemCount: liRows.length,
+    skippedStale: false, deleted: false, itemCount: withoutBoxedHamperHeaders(liRows).length,
   };
 }
 

@@ -6,13 +6,12 @@
  *            writes it as a `Personalised message` property on the cake AND on
  *            its own child line ("Personalised Message", SKU CAK-PER, £10), so
  *            the same text usually appears twice; it is shown once.
- *   hamper   the order has a hamper from the hamper builder (product
- *            ibc-bundle, "IBC Hamper"). Every line it adds, the header, each
- *            chocolate and the wicker basket (product hamper), carries
- *            `_Bundle Group`; the header also has `Bundle ID` and
- *            `_IBC Bundle Items` (theme assets/ibc-bundle.js, PROPS). The
- *            line items we store have no product handle, so the title is a
- *            fallback for a hamper added without the builder.
+ *   hamper   the order needs a wicker basket. The hamper builder (theme
+ *            assets/ibc-bundle.js) also sells its picks in a "Standard box":
+ *            same header line and `_Bundle Group`, but no Wicker Basket line.
+ *            Those go in normal boxes, so staff see an ordinary order (Daniel,
+ *            30 Dec 2026). A basket included at £0 still counts: it has to be
+ *            packed. A title saying hamper covers one added without the builder.
  */
 export interface TileFlags {
   message: boolean;
@@ -25,13 +24,40 @@ export interface TileFlagLine {
   title: string;
   sku: string | null;
   properties: Array<{ name: string; value: string }> | null;
+  quantity?: number;
+  refunded_quantity?: number | null;
 }
 
 const MESSAGE_PROP = 'personalised message';
-const HAMPER_PROPS = ['_bundle group', 'bundle id', '_ibc bundle items'];
 
 const propValue = (line: TileFlagLine, name: string) =>
   (line.properties ?? []).find((p) => p.name.trim().toLowerCase() === name)?.value?.trim() ?? '';
+
+/** The builder's £0 header line: it only repeats what the other lines already say. */
+const isHamperHeader = (line: TileFlagLine) =>
+  propValue(line, 'bundle id') !== '' || propValue(line, '_ibc bundle items') !== '';
+
+const needsBasket = (line: TileFlagLine) => {
+  if (line.quantity != null && line.quantity - (line.refunded_quantity ?? 0) <= 0) return false;
+  if (isHamperHeader(line)) return /\bbasket\b/i.test(propValue(line, 'packing'));
+  return /\b(hamper|wicker)\b/i.test(line.title ?? '');
+};
+
+/**
+ * One order's lines without the hamper header, when that hamper goes in a
+ * standard box. The header stays if a basket is in its group, or if it is the
+ * only line of its group (then it is the only record of what was bought).
+ */
+export function withoutBoxedHamperHeaders<T extends TileFlagLine>(lines: T[]): T[] {
+  return lines.filter((l) => !isBoxedHamperHeader(l, lines));
+}
+
+export function isBoxedHamperHeader(line: TileFlagLine, orderLines: TileFlagLine[]): boolean {
+  if (!isHamperHeader(line) || needsBasket(line)) return false;
+  const group = propValue(line, '_bundle group') || propValue(line, 'bundle id');
+  const rest = orderLines.filter((o) => o !== line && group !== '' && propValue(o, '_bundle group') === group);
+  return rest.length > 0 && !rest.some(needsBasket);
+}
 
 export function lineFlags(line: TileFlagLine): TileFlags {
   const text = propValue(line, MESSAGE_PROP);
@@ -39,7 +65,7 @@ export function lineFlags(line: TileFlagLine): TileFlags {
   return {
     message: text !== '' || /^personalised message$/i.test(title) || (line.sku ?? '').toUpperCase() === 'CAK-PER',
     messages: text ? [text] : [],
-    hamper: HAMPER_PROPS.some((n) => propValue(line, n) !== '') || /\bhamper\b/i.test(title),
+    hamper: needsBasket(line),
   };
 }
 

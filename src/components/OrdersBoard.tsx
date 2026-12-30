@@ -8,7 +8,7 @@ import { isSameDayCourier, isDeliveryChargeLine } from '@/lib/courier';
 import { dayGroupLabel, formatLondonDate, formatLondonFull, londonDateKey } from '@/lib/dates';
 import { OrderCard } from '@/components/OrderCard';
 import { FulfilledToday } from '@/components/FulfilledToday';
-import { tileFlagsByOrder, type TileFlags } from '@/lib/tile-flags';
+import { tileFlagsByOrder, withoutBoxedHamperHeaders, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
 import { useOrderSheet } from '@/hooks/useOrderSheet';
@@ -63,7 +63,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           .in('order_id', ids);
         const lines = (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'refunded_quantity' | 'sku' | 'title' | 'variant_title' | 'properties'>[];
         const counts: Record<string, number> = {};
-        for (const item of lines) {
+        for (const item of withoutBoxedHamperHeaders(lines)) {
           if (isDeliveryChargeLine(item.sku)) continue; // the charge is not a thing
           counts[item.order_id] = (counts[item.order_id] ?? 0) + item.quantity;
         }

@@ -1,3 +1,4 @@
+import { withoutBoxedHamperHeaders } from '@/lib/tile-flags';
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -229,7 +230,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
         <section className="rounded-xl border border-cocoa-100 bg-white p-5">
           <h2 className="font-semibold">Items</h2>
           <ul className="mt-3 divide-y divide-stone-100">
-            {lineItems.map((li) => {
+            {withoutBoxedHamperHeaders(lineItems).map((li) => {
               const lineTotal = li.unit_price != null ? li.unit_price * li.quantity : null;
               const partial = li.fulfilled_quantity > 0 && li.fulfilled_quantity < li.quantity;
               return (

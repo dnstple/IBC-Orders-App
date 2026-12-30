@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutBoxedHamperHeaders } from '@/lib/tile-flags';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import type { OrderRow, LineItemRow } from '@/types/db';
@@ -24,7 +25,8 @@ export function PackingFlow({ order, lineItems, busy, labelInApp = false, onClos
   onComplete: () => void;
 }) {
   // The delivery-charge line (SKU IBC-DEL-*) is not a thing — never pack it.
-  const items = lineItems.filter(
+  // Nor is the header of a hamper that goes in a standard box.
+  const items = withoutBoxedHamperHeaders(lineItems).filter(
     (li) => li.quantity - li.refunded_quantity > 0 && !isDeliveryChargeLine(li.sku)
   );
   const [step, setStep] = useState(0); // 0..items.length-1 = items, items.length = review
