@@ -36,3 +36,16 @@ export function sanitizePackages(raw: unknown): SavedPackage[] {
 export function packageLabel(p: SavedPackage): string {
   return `${p.name} — ${p.lengthCm} × ${p.widthCm} × ${p.heightCm} cm`;
 }
+
+/** Each box's letter and colour, by its place in the list: A, B, C… */
+const BOX_COLOURS = [
+  'bg-red-600', 'bg-blue-600', 'bg-emerald-600', 'bg-amber-500', 'bg-purple-600',
+  'bg-pink-600', 'bg-teal-600', 'bg-orange-600', 'bg-indigo-600', 'bg-stone-600',
+];
+
+export function boxBadge(index: number): { letter: string; colour: string } {
+  return {
+    letter: index < 26 ? String.fromCharCode(65 + index) : String(index + 1),
+    colour: BOX_COLOURS[index % BOX_COLOURS.length],
+  };
+}

@@ -122,6 +122,8 @@ export interface ShippingLabelRow {
   tracking_company: string | null;
   tracking_url: string | null;
   error: string | null;
+  /** The purchase broke off part-way, so nobody knows yet whether it was bought. */
+  outcome_unknown?: boolean;
   purchased_by: string | null;
   purchased_by_name: string | null;
   created_at: string;

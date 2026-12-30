@@ -1,4 +1,4 @@
-import { shopifyGraphql, assertNoUserErrors, ShopifyUserError } from '@/lib/shopify/client';
+import { shopifyGraphql, assertNoUserErrors, ShopifyUserError, ShopifyHttpError } from '@/lib/shopify/client';
 import {
   PREPARED_FOR_PICKUP_MUTATION,
   FULFILLMENT_CREATE_MUTATION,
@@ -155,6 +155,11 @@ export class LabelPurchaseError extends Error {
   }
 }
 
+/** True only when Shopify clearly said no. A dropped connection or a Shopify fault may still have bought it. */
+export function labelDefinitelyNotBought(err: unknown): boolean {
+  return err instanceof LabelPurchaseError || (err instanceof ShopifyHttpError && err.status < 500);
+}
+
 /** Start a Shopify Shipping label purchase. Returns the result GID to poll. */
 export async function purchaseShippingLabel(input: Record<string, unknown>): Promise<string> {
   const data = await shopifyGraphql<{
@@ -162,7 +167,7 @@ export async function purchaseShippingLabel(input: Record<string, unknown>): Pro
       shippingLabelPurchaseResult: { id: string; status: string } | null;
       userErrors: Array<{ field?: string[] | null; code?: string | null; message: string }>;
     };
-  }>(SHIPPING_LABEL_PURCHASE_MUTATION, { input }, 'shippingLabelPurchase');
+  }>(SHIPPING_LABEL_PURCHASE_MUTATION, { input }, 'shippingLabelPurchase', { retryServerErrors: false });
 
   const { userErrors, shippingLabelPurchaseResult } = data.shippingLabelPurchase;
   if (userErrors.length) {

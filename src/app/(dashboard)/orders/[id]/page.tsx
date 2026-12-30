@@ -1,4 +1,3 @@
-import { withoutBoxedHamperHeaders } from '@/lib/tile-flags';
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -10,6 +9,8 @@ import { Chips } from '@/components/Chips';
 import { Countdown } from '@/components/Countdown';
 import { orderChips } from '@/lib/orders-view';
 import { formatLondonFull, formatLondonDate, formatLondonTime } from '@/lib/dates';
+import { basketSummary, withoutHamperHeaders } from '@/lib/tile-flags';
+import { shipBy } from '@/lib/ship-by';
 import { ActionsPanel } from '@/components/ActionsPanel';
 import { BackButton } from '@/components/BackButton';
 import { VariantTag } from '@/components/VariantTag';
@@ -43,84 +44,83 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const money = (n: number | null) => (n == null ? '—' : `£${n.toFixed(2)}`);
   const isPickup = op.orderType === 'pickup';
 
+  const courierOrder = !isPickup && isSameDayCourier(o);
+  const shownItems = withoutHamperHeaders(lineItems);
+  const basket = basketSummary(lineItems);
+  const address = o.delivery_address;
+  const phone = o.customer_phone ?? address?.phone ?? ffGroups.find((g) => g.delivery_info?.phone)?.delivery_info?.phone ?? null;
+  const chips = orderChips(o).filter((c) => c !== 'note'); // the note itself is shown
+  const ship = !isPickup && !courierOrder ? shipBy(o) : null;
+  const details = o.note_attributes.filter((a) => !a.name.startsWith('ibc_pickup')
+    && !/^_|linked.*key|\bsku\b|variant\s*id/i.test(a.name) && a.value?.trim() && a.value.trim() !== 'Default Title');
+
   return (
     <div className="mx-auto w-full max-w-3xl">
       <BackButton />
-      {/* One column: what the order is and what to do with it come first */}
       <div className="min-w-0 space-y-4">
-        {/* Header */}
-        <section className="rounded-xl border border-cocoa-100 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-semibold text-cocoa-900">{op.orderNumber}</h1>
-              <span
-                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ring-1 ${
-                  isPickup ? 'bg-cocoa-50 text-cocoa-700 ring-cocoa-100' : 'bg-sky-50 text-sky-800 ring-sky-200'
-                }`}
-              >
-                {isPickup ? 'Pickup' : 'Delivery'}
+        {/* 1. Who and where */}
+        <section className="overflow-hidden rounded-xl border border-cocoa-100 bg-white">
+          {basket && (
+            <p className="bg-emerald-700 px-5 py-3 text-base font-semibold text-white">
+              🧺 Hamper: {basket}
+            </p>
+          )}
+          <div className="p-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="mr-1 text-3xl font-bold text-cocoa-900">{op.orderNumber}</h1>
+              <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ${
+                isPickup ? 'bg-cocoa-50 text-cocoa-700 ring-cocoa-100'
+                  : courierOrder ? 'bg-orange-50 text-orange-800 ring-orange-200'
+                    : 'bg-sky-50 text-sky-800 ring-sky-200'}`}>
+                {isPickup ? 'Pickup' : courierOrder ? 'Courier' : 'Delivery'}
               </span>
               <span className={`rounded-full px-3 py-1 text-sm font-medium ring-1 ${statusBadgeClass(op.nativeOrderStatus)}`}>
                 {op.nativeOrderStatus}
               </span>
+              <a href={op.shopifyAdminUrl} target="_blank" rel="noreferrer"
+                className="ml-auto text-sm font-medium text-cocoa-600 underline">
+                Open in Shopify ↗
+              </a>
             </div>
-            <a
-              href={op.shopifyAdminUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="min-h-10 rounded-lg border-2 border-cocoa-600 px-4 py-2 text-sm font-semibold text-cocoa-700 hover:bg-cocoa-50"
-            >
-              Open in Shopify ↗
-            </a>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <p className="break-words text-lg font-semibold text-cocoa-900">{o.customer_name ?? 'Guest customer'}</p>
+                {phone && <p><a href={`tel:${phone.replace(/[^+\d]/g, '')}`} className="text-base text-cocoa-700 underline">{phone}</a></p>}
+                {o.customer_email && <p className="break-all text-base text-stone-700">{o.customer_email}</p>}
+                {!phone && !o.customer_email && <p className="text-base text-stone-500">No contact details</p>}
+              </div>
+              {!isPickup && (
+                <address className="min-w-0 break-words text-base not-italic text-stone-800">
+                  {address
+                    ? [address.name !== o.customer_name ? address.name : null, address.company, address.address1, address.address2, address.city, address.zip]
+                      .filter(Boolean).map((l, i) => <span key={i} className="block">{l}</span>)
+                    : 'No delivery address'}
+                </address>
+              )}
+            </div>
+            {chips.length > 0 && <div className="mt-3"><Chips chips={chips} /></div>}
           </div>
-          <p className="mt-1 text-sm text-stone-500">
-            Payment: {op.financialStatus} · Fulfilment: {op.fulfilmentStatus}
-          </p>
-          {o.time_confirmed && o.required_fulfilment_at && !op.isCancelled && (
-            <div className="mt-2"><Countdown targetIso={o.required_fulfilment_at} /></div>
-          )}
-          <div className="mt-3"><Chips chips={orderChips(o)} /></div>
         </section>
 
-        {/* Actions — right under the header */}
-        <ActionsPanel order={o} groups={ffGroups} lineItems={lineItems} role={role} label={(labelRow as ShippingLabelRow | null) ?? null} />
-
-        {/* Collection — prominent for pickup orders */}
+        {/* 2. When */}
         {isPickup && (
-          <section className="rounded-xl border-2 border-cocoa-500 bg-cocoa-50/60 p-5">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-cocoa-700">Collection</h2>
-            <p className="mt-1 text-lg font-semibold text-cocoa-900">
-              {op.pickupLocation ?? 'Italian Bear Chocolate'}
-            </p>
-            <p className="text-lg text-cocoa-900">
+          <section className="rounded-xl border-2 border-cocoa-500 bg-cocoa-50 px-5 py-4">
+            <h2 className="text-sm font-semibold text-cocoa-700">Collection</h2>
+            <p className="mt-0.5 text-xl font-semibold text-cocoa-900">
               {op.pickupSlotLabel
                 ?? (o.required_fulfilment_at
-                  ? `${formatLondonDate(new Date(o.required_fulfilment_at))}${op.operationalTime ? `, ${op.operationalTime}` : ' — collection time TBC'}`
-                  : 'Collection time TBC')}
+                  ? `${formatLondonDate(new Date(o.required_fulfilment_at))}${op.operationalTime ? `, ${op.operationalTime}` : ', time to be confirmed'}`
+                  : 'Time to be confirmed')}
             </p>
-            {o.pickup_delay_minutes != null && (
-              <p className="mt-1 text-sm text-cocoa-700">Preparation lead time: {o.pickup_delay_minutes} min</p>
+            <p className="text-base text-cocoa-900">{op.pickupLocation ?? 'Italian Bear Chocolate'}</p>
+            {o.time_confirmed && o.required_fulfilment_at && !op.isCancelled && (
+              <div className="mt-2"><Countdown targetIso={o.required_fulfilment_at} /></div>
             )}
-            {(() => {
-              // Legacy widget wrote an address + map link on early orders
-              // (e.g. #1054) — show them when present, never require them.
-              const addr = o.note_attributes.find((a) => a.name === 'ibc_pickup_address')?.value;
-              const map = o.note_attributes.find((a) => a.name === 'ibc_pickup_map_url')?.value;
-              if (!addr && !map) return null;
-              return (
-                <p className="mt-1 text-sm text-cocoa-700">
-                  {addr}
-                  {map && (
-                    <> · <a href={map} target="_blank" rel="noreferrer" className="underline">map</a></>
-                  )}
-                </p>
-              );
-            })()}
           </section>
         )}
-
         {/* Same-day courier — a pickup with a rider; the clock is not negotiable */}
-        {!isPickup && isSameDayCourier(o) && (() => {
+        {courierOrder && (() => {
           const c = courierInfo(o);
           const localFg = ffGroups.find((g) => g.delivery_method_type === 'LOCAL');
           const phone = localFg?.delivery_info?.phone;
@@ -198,75 +198,70 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
           );
         })()}
 
-        {/* Delivery — the requested day is a request, not a promise */}
-        {!isPickup && !isSameDayCourier(o) && (() => {
+
+        {!isPickup && !courierOrder && (() => {
           const d = deliveryInfo(o);
           return (
-            <section className="rounded-xl border-2 border-sky-300 bg-sky-50/50 p-5">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-sky-800">Delivery</h2>
-              {d.kind === 'scheduled' && (
-                <>
-                  <p className="mt-1 text-lg font-semibold text-sky-900">
-                    {d.label ?? (d.date ? formatLondonDate(new Date(`${d.date}T12:00:00Z`)) : '')}
-                  </p>
-                  <p className="mt-1 text-sm text-sky-800">
-                    Requested delivery date — this is the day the customer asked for, not a guaranteed arrival date.
-                  </p>
-                </>
-              )}
-              {d.kind === 'standard' && (
-                <p className="mt-1 text-lg font-semibold text-sky-900">
-                  Standard shipping — 2–3 business days <span className="text-sm font-normal">(no date requested)</span>
+            <section className="flex flex-wrap items-end justify-between gap-3 rounded-xl border-2 border-sky-300 bg-sky-50 px-5 py-4">
+              <div>
+                <h2 className="text-sm font-semibold text-sky-800">Delivery date</h2>
+                <p className="mt-0.5 text-xl font-semibold text-sky-900">
+                  {d.kind === 'scheduled'
+                    ? d.label ?? (d.date ? formatLondonDate(new Date(`${d.date}T12:00:00Z`)) : '')
+                    : d.kind === 'standard' ? 'Standard, no date chosen' : 'No date chosen'}
                 </p>
-              )}
-              {d.kind === 'none' && (
-                <p className="mt-1 text-lg text-sky-900">Not specified <span className="text-sm">(order predates the fulfilment picker)</span></p>
+              </div>
+              {ship && (
+                <p className={`text-lg font-semibold ${['today', 'overdue'].includes(ship.state) ? 'text-red-700' : 'text-sky-900'}`}>
+                  📦 {ship.label}
+                </p>
               )}
             </section>
           );
         })()}
 
-        {/* Line items */}
-        <section className="rounded-xl border border-cocoa-100 bg-white p-5">
-          <h2 className="font-semibold">Items</h2>
-          <ul className="mt-3 divide-y divide-stone-100">
-            {withoutBoxedHamperHeaders(lineItems).map((li) => {
+        {o.note?.trim() && (
+          <section className="rounded-xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-amber-950">
+            <h2 className="text-sm font-semibold">Customer note</h2>
+            <p className="mt-0.5 whitespace-pre-wrap break-words text-base">{o.note.trim()}</p>
+          </section>
+        )}
+
+        {/* 3. What to do */}
+        <ActionsPanel order={o} groups={ffGroups} lineItems={lineItems} role={role} label={(labelRow as ShippingLabelRow | null) ?? null} />
+
+        {/* 4. What's in it */}
+        <section>
+          <h2 className="mb-2 px-1 text-lg font-semibold text-cocoa-900">
+            Items <span className="font-normal text-stone-500">· {shownItems.reduce((n, li) => n + Math.max(0, li.quantity - li.refunded_quantity), 0)}</span>
+          </h2>
+          <ul className="space-y-2">
+            {shownItems.map((li) => {
               const lineTotal = li.unit_price != null ? li.unit_price * li.quantity : null;
               const partial = li.fulfilled_quantity > 0 && li.fulfilled_quantity < li.quantity;
               return (
-                <li key={li.id} className="flex gap-3 py-3">
-                  {li.image_url
-                    ? <Image src={li.image_url} alt="" width={48} height={48} className="h-12 w-12 shrink-0 rounded-lg border border-stone-100 object-cover opacity-90" />
-                    : <div className="h-12 w-12 shrink-0 rounded-lg bg-cocoa-50" />}
+                <li key={li.id} className="flex gap-4 rounded-xl border-2 border-cocoa-100 bg-white p-4">
+                  <span className="flex h-12 min-w-12 shrink-0 items-center justify-center rounded-lg bg-cocoa-700 px-2 text-xl font-bold text-white">
+                    {li.quantity}×
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-start gap-2">
-                      <span className="mt-0.5 shrink-0 rounded-md bg-cocoa-700 px-2 py-0.5 text-sm font-bold text-white">
-                        ×{li.quantity}
-                      </span>
-                      <span className="min-w-0 break-words text-base font-semibold text-cocoa-900">{li.title}</span>
-                    </div>
+                    <p className="break-words text-lg font-semibold leading-snug text-cocoa-900">{li.title}</p>
                     {/* The variant is what gets packed — product photos can be
                         of a different variant, so the words must win. */}
                     <VariantTag variant={li.variant_title} />
                     <LineItemProperties properties={li.properties} />
                     {partial && (
-                      <div className="mt-1 text-xs font-semibold text-violet-700">
-                        Partially fulfilled — {li.fulfilled_quantity} of {li.quantity}
-                      </div>
+                      <p className="mt-1 text-sm font-semibold text-violet-700">Already sent: {li.fulfilled_quantity} of {li.quantity}</p>
                     )}
                     {li.refunded_quantity > 0 && (
-                      <div className="mt-1 text-xs font-semibold text-red-600">
-                        {li.refunded_quantity} removed/refunded
-                      </div>
+                      <p className="mt-1 text-sm font-semibold text-red-600">{li.refunded_quantity} removed or refunded</p>
                     )}
                   </div>
-                  <div className="shrink-0 text-right">
-                    <div className="text-base font-semibold text-cocoa-900">
-                      {lineTotal != null ? `£${lineTotal.toFixed(2)}` : ''}
-                    </div>
-                    {li.quantity > 1 && li.unit_price != null && (
-                      <div className="text-xs text-stone-400">£{li.unit_price.toFixed(2)} each</div>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {li.image_url && (
+                      <Image src={li.image_url} alt="" width={56} height={56} className="h-14 w-14 rounded-lg border border-stone-100 object-cover" />
                     )}
+                    {lineTotal != null && <span className="text-sm text-stone-600">£{lineTotal.toFixed(2)}</span>}
                   </div>
                 </li>
               );
@@ -274,41 +269,9 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
           </ul>
         </section>
 
-        {/* Customer & destination */}
-        <section className="rounded-xl border border-cocoa-100 bg-white p-5">
-          <h2 className="font-semibold">Customer</h2>
-          <p className="mt-2 text-sm">{o.customer_name ?? '—'}</p>
-          <p className="text-sm text-stone-500">{o.customer_email ?? ''}{o.customer_phone ? ` · ${o.customer_phone}` : ''}</p>
-          {!isPickup && o.delivery_address && (
-            <p className="mt-3 text-sm">
-              <span className="font-medium">Delivery address:</span>{' '}
-              {[o.delivery_address.name, o.delivery_address.address1, o.delivery_address.address2, o.delivery_address.city, o.delivery_address.zip].filter(Boolean).join(', ')}
-            </p>
-          )}
-          {(o.courier_name || o.courier_booking_ref) && (
-            <p className="mt-3 text-sm">
-              <span className="font-medium">Courier:</span> {o.courier_name}
-              {o.courier_booking_ref && ` · ref ${o.courier_booking_ref}`}
-              {o.courier_tracking_url && <> · <a className="text-cocoa-600 underline" href={o.courier_tracking_url} target="_blank" rel="noreferrer">tracking</a></>}
-            </p>
-          )}
-          {o.note && (
-            <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              <span className="font-medium">Customer note:</span> {o.note}
-            </div>
-          )}
-          {o.note_attributes.filter((a) => !a.name.startsWith('ibc_pickup') && !/^_|linked.*key|\bsku\b|variant\s*id/i.test(a.name) && a.value?.trim() && a.value.trim() !== 'Default Title').length > 0 && (
-            <div className="mt-3 min-w-0 text-sm text-stone-600 [overflow-wrap:anywhere]">
-              {o.note_attributes.filter((a) => !a.name.startsWith('ibc_pickup') && !/^_|linked.*key|\bsku\b|variant\s*id/i.test(a.name) && a.value?.trim() && a.value.trim() !== 'Default Title').map((a) => (
-                <div key={a.name}><span className="text-stone-400">{a.name}:</span> {a.value}</div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Payment */}
+        {/* 5. Price */}
         <section className="rounded-xl border border-cocoa-100 bg-white p-5 text-sm">
-          <h2 className="font-semibold">Payment</h2>
+          <h2 className="text-lg font-semibold text-cocoa-900">Price</h2>
           <dl className="mt-2 space-y-1">
             <div className="flex justify-between"><dt className="text-stone-500">Subtotal</dt><dd>{money(o.subtotal)}</dd></div>
             <div className="flex justify-between"><dt className="text-stone-500">Delivery</dt><dd>{money(o.shipping_total)}</dd></div>
@@ -336,28 +299,59 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
           )}
         </section>
 
-        {/* Timeline */}
-        <section className="rounded-xl border border-cocoa-100 bg-white p-5">
-          <h2 className="font-semibold">Timeline</h2>
-          <ul className="mt-3 space-y-2 text-sm">
+        {/* 6. Everything else */}
+        <section className="rounded-xl border border-cocoa-100 bg-white p-5 text-sm">
+          <h2 className="text-lg font-semibold text-cocoa-900">Other details</h2>
+          <dl className="mt-2 min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <Detail name="Ordered">{formatLondonFull(new Date(o.shopify_created_at))}</Detail>
+            <Detail name="Payment">{sentence(op.financialStatus)}</Detail>
+            <Detail name="Shopify status">{sentence(op.fulfilmentStatus)}</Detail>
+            {(o.courier_name || o.courier_booking_ref) && (
+              <Detail name="Courier">
+                {o.courier_name}{o.courier_booking_ref && ` · ref ${o.courier_booking_ref}`}
+                {o.courier_tracking_url && <> · <a className="text-cocoa-600 underline" href={o.courier_tracking_url} target="_blank" rel="noreferrer">tracking</a></>}
+              </Detail>
+            )}
+            {isPickup && o.pickup_delay_minutes != null && <Detail name="Preparation time">{o.pickup_delay_minutes} min</Detail>}
+            {details.map((a) => <Detail key={a.name} name={a.name}>{a.value}</Detail>)}
+          </dl>
+          <p className="mt-4 text-stone-600">To cancel or refund, use <strong>Open in Shopify</strong> at the top.</p>
+        </section>
+
+        {/* 7. Timeline, closed until wanted */}
+        <details className="rounded-xl border border-cocoa-100 bg-white">
+          <summary className="flex min-h-12 cursor-pointer items-center px-5 py-3 text-base font-semibold text-cocoa-900">
+            Timeline <span className="ml-1.5 font-normal text-stone-500">· {timeline.length}</span>
+            <span aria-hidden className="ml-auto text-stone-500">▾</span>
+          </summary>
+          <ul className="space-y-2 px-5 pb-5 text-sm">
             {timeline.map((e) => (
               <li key={e.id} className="flex justify-between gap-3">
                 <span>
                   <span className="font-medium">{e.actor_name}</span>{' '}
                   <span className="text-stone-600">{e.event_type.replaceAll('_', ' ')}</span>
                 </span>
-                <span className="whitespace-nowrap text-xs text-stone-400">{formatLondonFull(new Date(e.created_at))}</span>
+                <span className="whitespace-nowrap text-xs text-stone-500">{formatLondonFull(new Date(e.created_at))}</span>
               </li>
             ))}
-            {timeline.length === 0 && <li className="text-stone-400">No activity yet.</li>}
+            {timeline.length === 0 && <li className="text-stone-500">No activity yet.</li>}
           </ul>
-        </section>
-
-        <p className="px-1 pb-4 text-xs leading-relaxed text-stone-500">
-          <strong className="text-stone-700">To cancel or refund this order, use Open in Shopify at the top.</strong>{' '}
-          Cancellations and refunds must be managed in Shopify so payment, stock and fulfilment records remain accurate.
-        </p>
+        </details>
       </div>
+    </div>
+  );
+}
+
+const sentence = (s: string) => {
+  const t = s.replaceAll('_', ' ').toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
+function Detail({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <dt className="w-32 shrink-0 text-stone-500">{name}</dt>
+      <dd className="min-w-0 text-stone-800">{children}</dd>
     </div>
   );
 }
@@ -367,7 +361,7 @@ function LineItemProperties({ properties }: { properties: Array<{ name: string; 
   if (visible.length === 0) return null;
 
   return (
-    <div className="mt-1 min-w-0 space-y-1 text-xs text-amber-800 [overflow-wrap:anywhere]">
+    <div className="mt-1 min-w-0 space-y-1 text-sm text-amber-900 [overflow-wrap:anywhere]">
       {visible.map((p) => {
         const list = asSelectionList(p.value);
         if (list) {

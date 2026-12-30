@@ -25,9 +25,6 @@ interface Props {
   lines?: QuickLine[];
   expanded?: boolean;
   onToggleExpanded?: () => void;
-  /** Today's sheet: whether the order is on it, and the + / ✓ button. */
-  onSheet?: boolean;
-  onToggleSheet?: () => void;
 }
 
 /**
@@ -36,7 +33,7 @@ interface Props {
  * instead of breaking the list. No fixed widths — safe in any grid column.
  */
 export function OrderCard({
-  order, itemCount, flags, showDate = true, onActioned, lines, expanded = false, onToggleExpanded, onSheet = false, onToggleSheet,
+  order, itemCount, flags, showDate = true, onActioned, lines, expanded = false, onToggleExpanded,
 }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -179,6 +176,7 @@ export function OrderCard({
           </>
         ) : dInfo?.kind === 'scheduled' ? (
           <span className="font-semibold text-cocoa-900">
+            <span className="font-normal text-stone-600">Arrives </span>
             {dInfo.label ?? (dInfo.date ? formatLondonDate(new Date(`${dInfo.date}T12:00:00Z`)) : '')}
           </span>
         ) : dInfo?.kind === 'standard' ? (
@@ -309,39 +307,21 @@ export function OrderCard({
 
       {/* Quick view: every item in the order, without opening it */}
       {expanded && lines && (
-        <div className="mt-3 rounded-lg bg-cocoa-50 px-2 py-2">
+        <div className="mt-3 rounded-lg bg-cocoa-50 px-2 py-2" onKeyDown={(e) => e.stopPropagation()}>
           <QuickItems orderId={order.id} lines={lines} label={`Items in ${op.orderNumber}`} />
         </div>
       )}
 
-      {(onToggleExpanded || onToggleSheet) && (
-        <div className="mt-3 flex gap-2">
-          {onToggleExpanded && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleExpanded(); }}
-              aria-expanded={expanded}
-              className="min-h-10 flex-1 rounded-lg border border-cocoa-100 px-3 py-1.5 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
-            >
-              {expanded ? 'Hide items ▴' : 'Quick view ▾'}
-            </button>
-          )}
-          {onToggleSheet && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleSheet(); }}
-              aria-pressed={onSheet}
-              title={onSheet ? "Take off today's sheet" : "Add to today's sheet"}
-              className={`min-h-10 rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ${
-                onSheet
-                  ? 'bg-cocoa-700 text-white ring-cocoa-700 hover:bg-cocoa-600'
-                  : 'bg-white text-cocoa-700 ring-cocoa-100 hover:ring-cocoa-500'
-              }`}
-            >
-              {onSheet ? '✓ On sheet' : '+ Sheet'}
-            </button>
-          )}
-        </div>
+      {onToggleExpanded && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggleExpanded(); }}
+          onKeyDown={(e) => e.stopPropagation()}
+          aria-expanded={expanded}
+          className="mt-3 min-h-10 w-full rounded-lg border border-cocoa-100 px-3 py-1.5 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
+        >
+          {expanded ? 'Hide items ▴' : 'Quick view ▾'}
+        </button>
       )}
 
       {/* Make it obvious the whole tile opens the order */}

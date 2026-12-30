@@ -95,3 +95,22 @@ export function shipBy(o: OrderRow, now = new Date()): ShipBy | null {
   }
   return { date, state: 'later', label: `Ship ${day}` };
 }
+
+/** Posted deliveries that should go out today, late ones first. */
+export function dueToPostToday(orders: OrderRow[], now = new Date()): OrderRow[] {
+  return orders
+    .map((o) => ({ o, ship: o.test ? null : shipBy(o, now) }))
+    .filter((x) => x.ship?.state === 'today' || x.ship?.state === 'overdue')
+    .sort((a, b) => a.ship!.date.localeCompare(b.ship!.date) || a.o.shopify_created_at.localeCompare(b.o.shopify_created_at))
+    .map((x) => x.o);
+}
+
+/** Heading for a group of deliveries that share a posting day. */
+export function postDayHeading(key: string, now = new Date()): { text: string; overdue: boolean } {
+  const today = londonDateKey(now);
+  const day = shipDayLabel(key);
+  if (key < today) return { text: `Overdue: should have been posted ${day}`, overdue: true };
+  if (key === today) return { text: `Post today (${day})`, overdue: false };
+  if (key === addDays(today, 1)) return { text: `Post tomorrow (${day})`, overdue: false };
+  return { text: `Post ${day}`, overdue: false };
+}

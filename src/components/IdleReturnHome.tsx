@@ -6,6 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 /** How long a screen sits untouched before it goes back to Pickups. */
 const IDLE_MS = 10 * 60000;
 const HOME = '/pickups';
+/** Sent when Pickups itself has sat idle, so it can close any open quick views. */
+export const IDLE_EVENT = 'ibc-idle';
 
 /**
  * The shop iPad/computer drifts back to the Pickups board when nobody has
@@ -18,7 +20,6 @@ export function IdleReturnHome() {
   const router = useRouter();
 
   useEffect(() => {
-    if (pathname === HOME) return;
     let last = Date.now();
     const touch = () => { last = Date.now(); };
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
@@ -30,7 +31,8 @@ export function IdleReturnHome() {
         document.querySelector('[aria-modal="true"]') ||
         document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
       if (busy) return;
-      router.push(HOME);
+      if (pathname === HOME) window.dispatchEvent(new Event(IDLE_EVENT));
+      else router.push(HOME);
     };
     const timer = setInterval(check, 30000);
     // A tablet waking from sleep should go home straight away if it's been long enough.

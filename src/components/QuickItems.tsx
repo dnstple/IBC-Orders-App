@@ -1,7 +1,7 @@
 'use client';
 
 import type { QuickLine } from '@/lib/quick-view';
-import { tickKey, useItemTicks } from '@/hooks/useOrderSheet';
+import { tickKey, useItemTicks } from '@/hooks/useItemTicks';
 
 /**
  * An order's items with a "got it" tick box each, for walking the shop.

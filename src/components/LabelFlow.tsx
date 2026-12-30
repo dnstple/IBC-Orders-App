@@ -5,9 +5,10 @@ import type { OrderRow, ShippingLabelRow } from '@/types/db';
 import { PrintSlipButton } from '@/components/PrintSlipButton';
 import { PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 import { validatePackage, buildDemoLabelPdf, type PackageErrors } from '@/lib/shipping-label';
+import { checkWeight, kg, type ExpectedWeight, type WeightWarning } from '@/lib/expected-weight';
 import { isDemoOrder } from '@/lib/demo';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { sanitizePackages, packageLabel, PACKAGES_SETTING_KEY, type SavedPackage } from '@/lib/packages';
+import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY, type SavedPackage } from '@/lib/packages';
 import {
   detectPlatform,
   printPdf,
@@ -30,7 +31,9 @@ import {
  * exactly what to do next. Buying is guarded server-side — one live label
  * per order — so re-opening this screen only ever re-prints.
  */
-type Step = 'slip' | 'measure' | 'confirm' | 'buying' | 'failed' | 'print';
+type Step = 'slip' | 'measure' | 'weight' | 'confirm' | 'buying' | 'failed' | 'unsure' | 'print';
+/** What the last "did it go through?" check found. */
+type Check = 'wait' | 'no_answer' | 'bought' | null;
 
 export function LabelFlow({ order, initialLabel, onClose, onDone }: {
   order: OrderRow;
@@ -42,6 +45,7 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
   const [step, setStep] = useState<Step>(() =>
     initialLabel?.status === 'purchased' ? 'print'
       : initialLabel?.status === 'pending' ? 'buying'
+      : initialLabel?.outcome_unknown ? 'unsure'
       : initialLabel ? 'measure'
       : 'slip'
   );
@@ -54,6 +58,21 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
   const [errors, setErrors] = useState<PackageErrors>({});
   const [failure, setFailure] = useState<string | null>(initialLabel?.status === 'failed' ? initialLabel.error : null);
   const [submitting, setSubmitting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [check, setCheck] = useState<Check>(null);
+  const [expected, setExpected] = useState<ExpectedWeight | null>(null);
+  const [warning, setWarning] = useState<WeightWarning | null>(null);
+  /** The exact weight someone has weighed twice. Changing the number clears it. */
+  const [confirmedWeight, setConfirmedWeight] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/orders/${order.id}/expected-weight`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live && j?.expected) setExpected(j.expected); })
+      .catch(() => { /* the server checks again before it buys */ });
+    return () => { live = false; };
+  }, [order.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -66,6 +85,7 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
   const applyLabel = useCallback((next: ShippingLabelRow | null) => {
     setLabel(next);
     if (next?.status === 'purchased') setStep('print');
+    else if (next?.status === 'failed' && next.outcome_unknown) setStep('unsure');
     else if (next?.status === 'failed') {
       setFailure(next.error ?? 'The label wasn\'t bought.');
       setStep('failed');
@@ -100,7 +120,55 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
   function next() {
     const check = validatePackage(form);
     setErrors(check.errors);
-    if (check.ok) setStep('confirm');
+    if (!check.ok || !check.value) return;
+    setForm((f) => ({ ...f, weightGrams: String(check.value!.weightGrams) }));
+    const odd = checkWeight(check.value.weightGrams, expected);
+    setWarning(odd);
+    setStep(odd && confirmedWeight !== String(check.value.weightGrams) ? 'weight' : 'confirm');
+  }
+
+  /** Second weighing: the same number again is believed; a new one is checked like the first. */
+  function reweigh(second: string) {
+    const check = validatePackage({ ...form, weightGrams: second });
+    if (!check.ok || !check.value) return check.errors.weightGrams ?? 'Enter the weight in grams';
+    const grams = String(check.value.weightGrams);
+    const odd = checkWeight(check.value.weightGrams, expected);
+    if (grams === form.weightGrams || !odd) {
+      if (grams === form.weightGrams) setConfirmedWeight(grams);
+      setForm({ ...form, weightGrams: grams });
+      setStep('confirm');
+      return null;
+    }
+    setForm({ ...form, weightGrams: grams });
+    setWarning(odd);
+    return null;
+  }
+
+  /** Did the interrupted purchase go through? The order in Shopify knows. */
+  async function checkOutcome() {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/label`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok) throw new Error();
+      const found = (json.label ?? null) as ShippingLabelRow | null;
+      if (found?.status === 'purchased' || found?.status === 'pending') {
+        setLabel(found);
+        setStep(found.status === 'purchased' ? 'print' : 'buying');
+      } else if (json.check === 'bought' || json.check === 'wait' || json.check === 'no_answer') {
+        setCheck(json.check);
+      } else {
+        // No attempt was recorded, or Shopify confirms it came to nothing.
+        setFailure(found && found.id !== label?.id && found.error ? found.error : 'The connection dropped before the label was bought.');
+        if (found) setLabel(found);
+        setStep('failed');
+      }
+    } catch {
+      setCheck('no_answer');
+    } finally {
+      setChecking(false);
+    }
   }
 
   async function buy() {
@@ -111,7 +179,7 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
       const res = await fetch(`/api/orders/${order.id}/label`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, weightConfirmed: confirmedWeight === form.weightGrams }),
       });
       const json = await res.json().catch(() => ({}));
       if (json.label?.status === 'purchased' || json.label?.status === 'pending') {
@@ -124,17 +192,30 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
         setStep('measure');
         return;
       }
-      setFailure([json.error, json.detail].filter(Boolean).join(' — ') || `Something went wrong (${res.status}).`);
+      if (res.status === 422 && json.weightWarning) {
+        setWarning(json.weightWarning);
+        setStep('weight');
+        return;
+      }
+      if (json.label) setLabel(json.label);
+      // Only say "not bought" when the app or Shopify clearly refused.
+      if (json.label?.outcome_unknown || (res.status >= 500 && !json.label)) {
+        setCheck(null);
+        setStep('unsure');
+        return;
+      }
+      setFailure([json.error, json.detail].filter(Boolean).join('. ') || `Something went wrong (${res.status}).`);
       setStep('failed');
     } catch {
-      setFailure('No internet connection. Nothing was bought — check the Wi‑Fi and try again.');
-      setStep('failed');
+      // The request may have arrived even though the answer didn't.
+      setCheck(null);
+      setStep('unsure');
     } finally {
       setSubmitting(false);
     }
   }
 
-  const stepNumber = step === 'slip' ? 1 : step === 'measure' ? 2 : step === 'print' ? 4 : 3;
+  const stepNumber = step === 'slip' ? 1 : ['measure', 'weight'].includes(step) ? 2 : step === 'print' ? 4 : 3;
   const practice = isDemoOrder(order);
 
   return (
@@ -170,9 +251,11 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
         <div className="mx-auto max-w-xl">
           {step === 'slip' && <SlipScreen order={order} />}
           {step === 'measure' && <MeasureScreen form={form} setForm={setForm} errors={errors} />}
+          {step === 'weight' && warning && <WeightScreen key={form.weightGrams} warning={warning} onSubmit={reweigh} />}
           {step === 'confirm' && <ConfirmScreen order={order} form={form} practice={practice} />}
           {step === 'buying' && <BuyingScreen slow={slow} />}
           {step === 'failed' && <FailedScreen message={failure} />}
+          {step === 'unsure' && <UnsureScreen check={check} orderNumber={order.order_number} adminUrl={order.shopify_admin_url} />}
           {step === 'print' && label && <PrintScreen order={order} label={label} />}
         </div>
       </div>
@@ -185,6 +268,17 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
           )}
           {step === 'measure' && (
             <button onClick={next} className={primaryBtn}>Next — check details →</button>
+          )}
+          {step === 'weight' && (
+            <button onClick={() => setStep('measure')} className={backBtn}>← Back to the box</button>
+          )}
+          {step === 'unsure' && check !== 'bought' && (
+            <button onClick={() => void checkOutcome()} disabled={checking} className={primaryBtn}>
+              {checking ? 'Checking with Shopify…' : check ? 'Check again' : 'Check if it was bought'}
+            </button>
+          )}
+          {step === 'unsure' && check === 'bought' && (
+            <button onClick={onClose} className={primaryBtn}>Close</button>
           )}
           {step === 'confirm' && (
             <>
@@ -217,9 +311,6 @@ type Form = { lengthCm: string; widthCm: string; heightCm: string; weightGrams: 
 
 /* ── Step 1: the order slip goes in the box before it is closed ───────── */
 function SlipScreen({ order }: { order: OrderRow }) {
-  const [platform, setPlatform] = useState<Platform | null>(null);
-  useEffect(() => setPlatform(detectPlatform()), []);
-
   return (
     <div className="rounded-2xl border-2 border-cocoa-300 bg-white p-5 shadow-sm">
       <h2 className="text-xl font-semibold text-cocoa-900">Print the order slip</h2>
@@ -227,29 +318,14 @@ function SlipScreen({ order }: { order: OrderRow }) {
         The slip lists what&apos;s in the box and the allergens. It goes <strong>inside the box</strong>,
         on top of the items — not on the outside.
       </p>
-      {platform === 'tablet' ? (
-        <div className="mt-4">
+      <div className="mt-4">
         <PrintSlipButton
           orderId={order.id}
-          shopOnly
           className="block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60"
         />
-        <p className="mt-3 rounded-xl bg-sky-50 p-4 text-base text-sky-900 ring-1 ring-sky-200">
-          Printing from here only works from the <strong>computer next to the Munbyn</strong>. Open this order
-          ({order.order_number}) there and click <strong>Print order slip</strong>, put the slip in the box,
-          then tap <strong>Next</strong> here.
-        </p>
-        </div>
-      ) : (
-        <div className="mt-4">
-          <PrintSlipButton
-            orderId={order.id}
-            className="block min-h-16 w-full rounded-xl bg-cocoa-700 px-5 py-3 text-xl font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60"
-          />
-        </div>
-      )}
+      </div>
       <ol className="mt-4 space-y-3 text-base text-stone-700">
-        <Instruction n={1}>In the print window, choose the <strong>Munbyn</strong> and click <strong>Print</strong>.</Instruction>
+        <Instruction n={1}>Print it <strong>at the shop</strong>, or on this computer if the label printer is plugged into it.</Instruction>
         <Instruction n={2}>Put the slip <strong>inside the box</strong>, on top of the items.</Instruction>
         <Instruction n={3}>Close and tape the box, then click <strong>Next</strong> to weigh and measure it.</Instruction>
       </ol>
@@ -274,6 +350,9 @@ function MeasureScreen({ form, setForm, errors }: {
   const selected = packages.findIndex((p) =>
     String(p.lengthCm) === form.lengthCm && String(p.widthCm) === form.widthCm && String(p.heightCm) === form.heightCm
   );
+  // Sizes to type only show when they're needed.
+  const [other, setOther] = useState(false);
+  const showSizes = packages.length === 0 || (selected < 0 && (other || Boolean(form.lengthCm || form.widthCm || form.heightCm)));
   const choose = (value: string) => {
     const p = packages[Number(value)];
     if (p) setForm({ ...form, lengthCm: String(p.lengthCm), widthCm: String(p.widthCm), heightCm: String(p.heightCm) });
@@ -286,41 +365,52 @@ function MeasureScreen({ form, setForm, errors }: {
       <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-base text-stone-700">
         <li>Close and tape the box first.</li>
         <li>
-          Pick the box from the list. Not on the list? Choose <strong>Other size</strong> and measure the
+          Tap the box you used. Not there? Tap <strong>Other size</strong> and measure the
           <strong> outside</strong> in <strong>centimetres</strong>.
         </li>
         <li>Put the closed box on the scales and type the weight in <strong>grams</strong>.</li>
       </ol>
 
       {packages.length > 0 && (
-        <label className="mt-5 block">
-          <span className="text-sm font-medium text-stone-700">Box</span>
-          <select
-            value={selected >= 0 ? String(selected) : form.lengthCm ? 'other' : 'none'}
-            onChange={(e) => choose(e.target.value)}
-            className="mt-1 min-h-12 w-full rounded-xl border border-stone-300 bg-white px-3 text-base font-semibold text-cocoa-900"
-          >
-            <option value="none" disabled>Choose a box…</option>
-            {packages.map((p, i) => (
-              <option key={i} value={String(i)}>{packageLabel(p)}</option>
-            ))}
-            <option value="other">Other size — I&apos;ll measure it</option>
-          </select>
-        </label>
+        <div className="mt-5 grid gap-2 sm:grid-cols-2" role="group" aria-label="Box">
+          {packages.map((p, i) => {
+            const { letter, colour } = boxBadge(i);
+            const on = selected === i;
+            return (
+              <button key={i} type="button" aria-pressed={on} onClick={() => { setOther(false); choose(String(i)); }}
+                className={`flex min-h-16 items-center gap-3 rounded-xl border-2 px-3 py-2 text-left ${on ? 'border-cocoa-700 bg-cocoa-50' : 'border-stone-200 bg-white hover:border-cocoa-500'}`}>
+                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-2xl font-bold text-white ${colour}`}>{letter}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-base font-semibold text-cocoa-900">{p.name}</span>
+                  <span className="block text-sm text-stone-600">{p.lengthCm} × {p.widthCm} × {p.heightCm} cm</span>
+                </span>
+                {on && <span aria-hidden className="text-xl font-bold text-cocoa-700">✓</span>}
+              </button>
+            );
+          })}
+          <button type="button" aria-pressed={showSizes} onClick={() => { setOther(true); choose('other'); }}
+            className={`flex min-h-16 items-center gap-3 rounded-xl border-2 border-dashed px-3 py-2 text-left ${showSizes ? 'border-cocoa-700 bg-cocoa-50' : 'border-stone-300 bg-white hover:border-cocoa-500'}`}>
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-stone-200 text-2xl font-bold text-stone-700">?</span>
+            <span>
+              <span className="block text-base font-semibold text-cocoa-900">Other size</span>
+              <span className="block text-sm text-stone-600">I&apos;ll measure it</span>
+            </span>
+          </button>
+        </div>
       )}
 
-      <div className="mt-4 grid grid-cols-3 gap-3">
+      {showSizes && <div className="mt-4 grid grid-cols-3 gap-3">
         <NumberField label="Length" unit="cm" value={form.lengthCm} error={errors.lengthCm}
           onChange={(v) => setForm({ ...form, lengthCm: v })} />
         <NumberField label="Width" unit="cm" value={form.widthCm} error={errors.widthCm}
           onChange={(v) => setForm({ ...form, widthCm: v })} />
         <NumberField label="Height" unit="cm" value={form.heightCm} error={errors.heightCm}
           onChange={(v) => setForm({ ...form, heightCm: v })} />
-      </div>
-      <div className="mt-3">
+      </div>}
+      <div className="mt-4">
         <NumberField label="Weight" unit="g" value={form.weightGrams} error={errors.weightGrams} integer
           onChange={(v) => setForm({ ...form, weightGrams: v })} />
-        <p className="mt-1 text-xs text-stone-500">Example: 1.25 kg on the scales = 1250 g</p>
+        <p className="mt-1 text-sm text-stone-600">{Number(form.weightGrams) > 0 ? <>That&apos;s <strong>{kg(Number(form.weightGrams))}</strong></> : 'Example: 1.25 kg on the scales = 1250 g'}</p>
       </div>
 
       {(errors.lengthCm || errors.widthCm || errors.heightCm || errors.weightGrams || errors.size) && (
@@ -381,7 +471,7 @@ function ConfirmScreen({ order, form, practice }: { order: OrderRow; form: Form;
         <div>
           <dt className="text-sm text-stone-500">Box</dt>
           <dd className="font-medium text-cocoa-900">
-            {form.lengthCm} × {form.widthCm} × {form.heightCm} cm · {form.weightGrams} g
+            {form.lengthCm} × {form.widthCm} × {form.heightCm} cm · {form.weightGrams} g{Number(form.weightGrams) >= 1000 && ` (${kg(Number(form.weightGrams))})`}
           </dd>
         </div>
       </dl>
@@ -416,12 +506,73 @@ function BuyingScreen({ slow }: { slow: boolean }) {
   );
 }
 
+/* ── The weight doesn't fit the order: weigh it again before paying ────── */
+function WeightScreen({ warning, onSubmit }: { warning: WeightWarning; onSubmit: (second: string) => string | null }) {
+  const [second, setSecond] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); setError(onSubmit(second)); }}
+      className="rounded-2xl border-4 border-red-500 bg-white p-6 shadow-sm"
+    >
+      <h2 className="text-2xl font-bold text-red-800">Stop: check the weight</h2>
+      <p role="alert" className="mt-2 text-lg text-stone-800">{warning.message}</p>
+      {warning.suggestion !== null && (
+        <p className="mt-2 text-lg font-semibold text-cocoa-900">
+          Did you mean {warning.suggestion} g{warning.suggestion >= 1000 && ` (${kg(warning.suggestion)})`}?
+        </p>
+      )}
+      <p className="mt-4 text-base text-stone-700">Put the box back on the scales and type what they say now, in <strong>grams</strong>.</p>
+      <div className="mt-3">
+        <NumberField label="Weight, second time" unit="g" value={second} integer error={error ?? undefined} onChange={setSecond} />
+        {Number(second) > 0 && <p className="mt-1 text-sm text-stone-600">That&apos;s <strong>{kg(Number(second))}</strong></p>}
+        {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
+      </div>
+      <button type="submit" disabled={!second} className={`mt-4 w-full ${primaryBtn}`}>Use this weight</button>
+    </form>
+  );
+}
+
+/* ── Shopify or the app clearly refused: nothing was paid ──────────────── */
 function FailedScreen({ message }: { message: string | null }) {
   return (
-    <div role="alert" className="rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
-      <h2 className="text-xl font-semibold text-red-800">The label wasn&apos;t bought</h2>
-      <p className="mt-2 text-base text-stone-700">{message ?? 'Something went wrong.'}</p>
-      <p className="mt-3 text-sm text-stone-500">Nothing was charged. Check the box details and try again.</p>
+    <div role="alert" className="rounded-2xl border-2 border-red-200 bg-white p-6 shadow-sm">
+      <h2 className="text-xl font-semibold text-red-800">No label was bought</h2>
+      <p className="mt-1 text-base font-medium text-stone-800">You haven&apos;t been charged. It&apos;s safe to try again.</p>
+      <h3 className="mt-4 text-sm font-semibold text-stone-600">What went wrong</h3>
+      <p className="mt-0.5 text-base text-stone-800">{message ?? 'Something went wrong.'}</p>
+    </div>
+  );
+}
+
+/* ── The answer never came back: it may have been bought ───────────────── */
+function UnsureScreen({ check, orderNumber, adminUrl }: { check: Check; orderNumber: string; adminUrl: string }) {
+  if (check === 'bought') {
+    return (
+      <div role="alert" className="rounded-2xl border-2 border-emerald-300 bg-white p-6 shadow-sm">
+        <h2 className="text-xl font-semibold text-emerald-800">This order is already marked as sent</h2>
+        <p className="mt-2 text-base text-stone-800">
+          Shopify shows {orderNumber} as fulfilled, so the label was most likely bought. <strong>Don&apos;t buy another.</strong>
+        </p>
+        <p className="mt-2 text-base text-stone-800">This app can&apos;t print that label. Open the order in Shopify and print it from there.</p>
+        <a href={adminUrl} target="_blank" rel="noreferrer"
+          className="mt-4 inline-flex min-h-12 items-center rounded-xl border-2 border-cocoa-700 px-5 py-2 text-base font-semibold text-cocoa-700">
+          Open {orderNumber} in Shopify ↗
+        </a>
+      </div>
+    );
+  }
+  return (
+    <div role="alert" className="rounded-2xl border-2 border-amber-400 bg-white p-6 shadow-sm">
+      <h2 className="text-xl font-semibold text-amber-900">We don&apos;t know if the label was bought</h2>
+      <p className="mt-2 text-base text-stone-800">
+        The connection dropped part-way. You <strong>may have been charged</strong>, so don&apos;t buy another label here or in Shopify yet.
+      </p>
+      <p className="mt-3 text-base text-stone-800">
+        {check === 'wait' ? 'Nothing has shown up in Shopify yet. It can take 2 minutes. Wait a moment, then check again.'
+          : check === 'no_answer' ? 'Couldn\'t reach Shopify to check. Look at the Wi‑Fi, then check again.'
+          : 'Tap the button below and the app will ask Shopify.'}
+      </p>
     </div>
   );
 }

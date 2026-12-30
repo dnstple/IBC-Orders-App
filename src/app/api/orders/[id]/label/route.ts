@@ -7,6 +7,7 @@ import {
   getLabelPurchaseResult,
   logWriteError,
   LabelPurchaseError,
+  labelDefinitelyNotBought,
 } from '@/lib/shopify/actions';
 import { syncOrderFromShopify, isDemoOrder } from '@/lib/shopify/sync';
 import {
@@ -15,6 +16,8 @@ import {
   labelServiceConfig,
   explainLabelError,
 } from '@/lib/shipping-label';
+import { checkWeight } from '@/lib/expected-weight';
+import { loadExpectedWeight } from '@/lib/expected-weight-load';
 import type { ShippingLabelRow } from '@/types/db';
 
 /**
@@ -24,15 +27,22 @@ import type { ShippingLabelRow } from '@/types/db';
  * POST { lengthCm, widthCm, heightCm, weightGrams } — buys the label.
  *   Shopify buys asynchronously, so this returns a `pending` label; the
  *   client then polls GET until it is `purchased` or `failed`.
+ *   A weight that doesn't fit the order is refused until it's sent again with
+ *   weightConfirmed.
  * GET — the order's current label, refreshed from Shopify while pending.
+ *   If a purchase broke off part-way, GET also asks Shopify what happened.
  *
  * At most one pending/purchased label per order (unique index), so a
  * double tap or a second iPad can never buy twice.
  */
 
+const NOT_SURE = 'The connection to Shopify broke while the label was being bought, so it may or may not have gone through.';
+/** Long enough for a purchase that did go through to show up on the order. */
+const SETTLE_MS = 2 * 60000;
+
 async function loadOrder(id: string) {
   const { data } = await supabaseAdmin().from('orders')
-    .select('id, shopify_order_id, shopify_order_gid, order_number, internal_status, fulfillment_method, tags')
+    .select('id, shopify_order_id, shopify_order_gid, order_number, internal_status, shopify_fulfillment_status, fulfillment_method, tags')
     .eq('id', id).maybeSingle();
   return data;
 }
@@ -55,6 +65,16 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   let label = await latestLabel(id);
   if (label?.status === 'pending' && label.purchase_result_gid) {
     label = await refreshPending(label, order, gate.staff);
+  } else if (label?.status === 'pending' && Date.now() - new Date(label.created_at).getTime() > SETTLE_MS) {
+    // The app stopped between asking Shopify and hearing back.
+    await supabaseAdmin().from('shipping_labels')
+      .update({ status: 'failed', outcome_unknown: true, error: NOT_SURE, updated_at: new Date().toISOString() })
+      .eq('id', label.id).eq('status', 'pending').is('purchase_result_gid', null);
+    label = await latestLabel(id);
+  }
+  if (label?.status === 'failed' && label.outcome_unknown) {
+    const { check, label: checked } = await settleUnknown(label, order, gate.staff);
+    return NextResponse.json({ label: checked, check });
   }
   return NextResponse.json({ label });
 }
@@ -85,6 +105,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       { error: 'This order already has a label — print it again instead of buying another', label: existing },
       { status: 409 }
     );
+  }
+  if (existing?.outcome_unknown) {
+    return NextResponse.json({ error: NOT_SURE, label: existing }, { status: 409 });
+  }
+
+  if (body.weightConfirmed !== true) {
+    const warning = checkWeight(pkg.value.weightGrams, await loadExpectedWeight(order.shopify_order_gid));
+    if (warning) return NextResponse.json({ error: warning.message, weightWarning: warning }, { status: 422 });
   }
 
   const db = supabaseAdmin();
@@ -150,12 +178,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   } catch (err) {
     const code = err instanceof LabelPurchaseError ? err.code : null;
     const message = err instanceof Error ? err.message : String(err);
+    const unknown = !labelDefinitelyNotBought(err);
+    const shown = unknown ? NOT_SURE : explainLabelError(code, message);
     await db.from('shipping_labels').update({
-      status: 'failed', error: explainLabelError(code, message), updated_at: new Date().toISOString(),
+      status: 'failed', outcome_unknown: unknown, error: shown, updated_at: new Date().toISOString(),
     }).eq('id', claimed.id);
     await logWriteError({ orderId: id, action: 'shipping_label_purchase', request: input, error: err, actorId: gate.staff.id });
     return NextResponse.json(
-      { error: 'Shopify didn\'t buy the label', detail: explainLabelError(code, message), label: await latestLabel(id) },
+      { error: shown, label: await latestLabel(id) },
       { status: 502 }
     );
   }
@@ -165,12 +195,39 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   }).eq('id', claimed.id).select('*').single();
   await audit({
     orderId: id, actorId: gate.staff.id, actorName: gate.staff.fullName,
-    eventType: 'label_purchase_started', details: { resultGid, package: pkg.value, service: service ?? 'shop preferred carrier' },
+    eventType: 'label_purchase_started', details: { resultGid, package: pkg.value, weightConfirmed: body.weightConfirmed === true, service: service ?? 'shop preferred carrier' },
   });
 
   // Most purchases finish within seconds — try once now to save a poll.
   const label = await refreshPending(pending as ShippingLabelRow, order, gate.staff);
   return NextResponse.json({ label });
+}
+
+/**
+ * A purchase broke off part-way. Buying a label fulfils the order in Shopify,
+ * so the order itself says whether it went through.
+ */
+async function settleUnknown(
+  label: ShippingLabelRow,
+  order: { id: string; shopify_order_gid: string },
+  staff: { id: string; fullName: string }
+): Promise<{ check: 'bought' | 'not_bought' | 'wait' | 'no_answer'; label: ShippingLabelRow }> {
+  try {
+    await syncOrderFromShopify(order.shopify_order_gid);
+  } catch (err) {
+    console.error('[label] could not check an interrupted purchase', err);
+    return { check: 'no_answer', label };
+  }
+  const now = await loadOrder(order.id);
+  if (!now) return { check: 'no_answer', label };
+  if (now.shopify_fulfillment_status === 'FULFILLED') return { check: 'bought', label };
+  if (Date.now() - new Date(label.updated_at).getTime() < SETTLE_MS) return { check: 'wait', label };
+
+  const { data } = await supabaseAdmin().from('shipping_labels')
+    .update({ outcome_unknown: false, error: 'The connection broke, and Shopify confirms no label was bought.' })
+    .eq('id', label.id).select('*').maybeSingle();
+  await audit({ orderId: order.id, actorId: staff.id, actorName: staff.fullName, eventType: 'label_checked_not_bought' });
+  return { check: 'not_bought', label: (data as ShippingLabelRow | null) ?? label };
 }
 
 /** Ask Shopify how a pending purchase is going and record the outcome. */

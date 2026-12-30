@@ -74,7 +74,9 @@ interface GraphQLResponse<T> {
 export async function shopifyGraphql<T>(
   query: string,
   variables: Record<string, unknown> = {},
-  operation = 'graphql'
+  operation = 'graphql',
+  /** false for anything that costs money: a 5xx may have gone through, so never send it twice. */
+  { retryServerErrors = true }: { retryServerErrors?: boolean } = {}
 ): Promise<T> {
   const shop = process.env.SHOPIFY_SHOP_DOMAIN;
   if (!shop) throw new Error('Shopify env var missing: SHOPIFY_SHOP_DOMAIN');
@@ -100,7 +102,7 @@ export async function shopifyGraphql<T>(
     }
 
     if (res.status === 429 || res.status >= 500) {
-      if (attempt === maxAttempts) throw new ShopifyHttpError(res.status, await res.text().catch(() => ''), operation);
+      if (attempt === maxAttempts || (res.status >= 500 && !retryServerErrors)) throw new ShopifyHttpError(res.status, await res.text().catch(() => ''), operation);
       const retryAfter = parseFloat(res.headers.get('Retry-After') ?? '') || attempt;
       await sleep(retryAfter * 1000);
       continue;

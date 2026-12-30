@@ -41,6 +41,7 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
   const isShipping = isDelivery && order.fulfillment_method === 'shipping';
   const hasLabel = label?.status === 'purchased' || label?.status === 'pending';
   const status = order.internal_status;
+  const packed = ['packed', 'courier_booked'].includes(status);
   const terminal = ['fulfilled', 'cancelled', 'refunded'].includes(status);
   const hasOpenPickupGroup = useMemo(
     () => groups.some((g) => g.delivery_method_type === 'PICK_UP' && !['CLOSED', 'CANCELLED'].includes(g.status)),
@@ -76,127 +77,112 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
     }
   }
 
-  const btn = 'w-full min-h-11 rounded-lg px-4 py-3 text-sm font-medium transition disabled:opacity-60';
-  const primary = `${btn} bg-cocoa-700 text-white hover:bg-cocoa-600`;
-  const secondary = `${btn} border border-stone-200 text-stone-700 hover:border-cocoa-500`;
-  const success = `${btn} bg-emerald-600 text-white hover:bg-emerald-700`;
+  // Two big buttons, then small ones for everything less common.
+  const big = 'w-full min-h-16 rounded-xl px-4 py-3 text-base font-semibold transition disabled:opacity-60';
+  const primary = `${big} bg-cocoa-700 text-white hover:bg-cocoa-600`;
+  const secondary = `${big} border-2 border-cocoa-700 bg-white text-cocoa-700 hover:bg-cocoa-50`;
+  const success = `${big} bg-emerald-600 text-white hover:bg-emerald-700`;
+  const small = 'min-h-11 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:border-cocoa-500 disabled:opacity-60';
+
+  /** Packing item by item. A new order counts as acknowledged once someone starts it. */
+  async function prepare() {
+    if (status === 'preparing') return setModal('packing');
+    const ok = await call('prep', `/api/orders/${order.id}/status`, { status: 'preparing' });
+    if (ok) setModal('packing');
+  }
 
   if (terminal) {
+    const reprint = status === 'fulfilled' && isShipping && label?.status === 'purchased';
     return (
-      <aside className="rounded-xl border border-cocoa-100 bg-white p-5">
-        <h2 className="font-semibold">Actions</h2>
-        <div className="mt-3 rounded-lg bg-stone-50 px-4 py-3 text-sm text-stone-500 ring-1 ring-stone-100">
-          {status === 'fulfilled' ? '✓ Completed — this order is fulfilled.' : `This order is ${status}.`} No further actions.
-        </div>
-        {status === 'fulfilled' && <div className="mt-2"><PrintSlipButton orderId={order.id} className={secondary} /></div>}
-        {status === 'fulfilled' && isShipping && label?.status === 'purchased' && (
-          <>
-            <button className={`${secondary} mt-2`} onClick={() => setModal('label')}>Print label again…</button>
-            {label.tracking_number && (
-              <p className="mt-1 text-xs text-stone-400">Royal Mail tracking: <span className="font-mono">{label.tracking_number}</span></p>
-            )}
-            {modal === 'label' && (
-              <LabelFlow order={order} initialLabel={label} onClose={() => setModal(null)} onDone={() => setModal(null)} />
-            )}
-          </>
+      <section aria-label="Actions" className="space-y-3">
+        <p className="rounded-xl bg-stone-100 px-5 py-3 text-base text-stone-700">
+          {status === 'fulfilled' ? '✓ This order is finished.' : `This order is ${status}.`}
+          {reprint && label.tracking_number && <> Royal Mail tracking <span className="font-mono">{label.tracking_number}</span></>}
+        </p>
+        {status === 'fulfilled' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {reprint && <button className={secondary} onClick={() => setModal('label')}>Print shipping label again</button>}
+            <PrintSlipButton orderId={order.id} className={secondary} />
+          </div>
         )}
-      </aside>
+        {modal === 'label' && (
+          <LabelFlow order={order} initialLabel={label} onClose={() => setModal(null)} onDone={() => setModal(null)} />
+        )}
+      </section>
     );
   }
 
+  // Escape hatch: when Shopify has no open local-pickup fulfilment order (a
+  // slot-booked order that checked out on a shipping rate, like #1108), the
+  // Ready stage is impossible, so offer fulfilment directly.
+  const pickupDone = isPickup && (status === 'ready_for_pickup' || (!hasOpenPickupGroup && ['acknowledged', 'preparing'].includes(status)));
+  const canFulfil = isDelivery && ['preparing', 'packed', 'courier_booked'].includes(status);
+  // Same-day courier and local deliveries end with a handover, not a label.
+  const handover = canFulfil && !isShipping && packed;
+
   return (
-    <aside className="space-y-2 rounded-xl border-2 border-cocoa-200 bg-white p-5">
-      <h2 className="font-semibold">Actions</h2>
+    <section aria-label="Actions" className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!isDelivery && status === 'new' && (
+          <button className={primary} disabled={busy !== null}
+            onClick={() => call('ack', `/api/orders/${order.id}/acknowledge`, undefined, `${order.order_number} acknowledged`)}>
+            {busy === 'ack' ? 'Updating…' : 'Acknowledge order'}
+          </button>
+        )}
+        {isPickup && status !== 'new' && status !== 'ready_for_pickup' && hasOpenPickupGroup && (
+          <button className={success} disabled={busy !== null}
+            onClick={() => call('ready', `/api/orders/${order.id}/ready-for-pickup`, undefined, `${order.order_number} marked ready — customer notified`)}>
+            {busy === 'ready' ? 'Updating…' : 'Mark ready for pickup'}
+            <span className="block text-sm font-normal">Emails the customer</span>
+          </button>
+        )}
+        {pickupDone && (
+          <button className={primary} disabled={busy !== null} onClick={() => setModal('fulfill')}>Mark collected…</button>
+        )}
 
-      {/* Step 1: Acknowledge */}
-      {status === 'new' && (
-        <button className={primary} disabled={busy !== null}
-          onClick={() => call('ack', `/api/orders/${order.id}/acknowledge`, undefined, `${order.order_number} acknowledged`)}>
-          {busy === 'ack' ? 'Updating…' : 'Acknowledge Order'}
-        </button>
-      )}
+        {isDelivery && !packed && !hasLabel && (
+          <button className={primary} disabled={busy !== null} onClick={() => void prepare()}>
+            {busy === 'prep' ? 'Opening…' : isShipping ? 'Prepare order & print shipping label' : 'Prepare order'}
+            {status === 'preparing' && <span className="block text-sm font-normal">Already started. Carry on packing.</span>}
+          </button>
+        )}
+        {isShipping && (packed || hasLabel) && (
+          <button className={hasLabel && label?.status === 'purchased' ? secondary : primary} disabled={busy !== null} onClick={() => setModal('label')}>
+            {label?.status === 'purchased' ? 'Print shipping label again'
+              : label?.status === 'pending' ? 'Label being bought…'
+              : 'Buy & print shipping label'}
+          </button>
+        )}
+        {handover && (
+          <button className={primary} disabled={busy !== null} onClick={() => setModal('fulfill')}>Mark fulfilled…</button>
+        )}
 
-      {/* Step 2 (pickup): Mark ready for pickup */}
-      {isPickup && status !== 'new' && !['ready_for_pickup'].includes(status) && hasOpenPickupGroup && (
-        <button className={success} disabled={busy !== null}
-          onClick={() => call('ready', `/api/orders/${order.id}/ready-for-pickup`, undefined, `${order.order_number} marked ready — customer notified`)}>
-          {busy === 'ready' ? 'Updating…' : 'Mark ready for pickup'}
-        </button>
-      )}
-      {isPickup && status !== 'new' && status !== 'ready_for_pickup' && hasOpenPickupGroup && (
-        <p className="text-xs text-stone-400">
-          Updates Shopify and sends the customer Shopify&apos;s ready-for-pickup email.
-        </p>
-      )}
+        {/* The "YOUR ORDER" slip that goes in the box — any time before it ships */}
+        <PrintSlipButton orderId={order.id} className={secondary} />
+      </div>
 
-      {/* Step 3 (pickup): Mark fulfilled — confirmation required.
-          Escape hatch: when Shopify has no open local-pickup fulfilment
-          order (e.g. a slot-booked order that checked out on a shipping
-          rate, like #1108), the Ready stage is impossible — offer
-          fulfilment directly instead of deadlocking the order. */}
-      {isPickup &&
-        (status === 'ready_for_pickup' ||
-          (!hasOpenPickupGroup && ['acknowledged', 'preparing'].includes(status))) && (
-        <button className={primary} disabled={busy !== null} onClick={() => setModal('fulfill')}>
-          Mark fulfilled…
-        </button>
-      )}
-
-      {/* Delivery path: guided packing flow reduces packing errors */}
-      {isDelivery && status === 'acknowledged' && (
-        <button className={primary} disabled={busy !== null}
-          onClick={async () => {
-            const ok = await call('prep', `/api/orders/${order.id}/status`, { status: 'preparing' });
-            if (ok) setModal('packing');
-          }}>
-          {busy === 'prep' ? 'Updating…' : 'Prepare order'}
-        </button>
-      )}
-      {isDelivery && status === 'acknowledged' && (
-        <p className="text-xs text-stone-400">
-          Walks through every item one by one to confirm it&apos;s in the box.
-        </p>
-      )}
-      {isDelivery && status === 'preparing' && (
-        <button className={primary} disabled={busy !== null} onClick={() => setModal('packing')}>
-          Continue packing…
-        </button>
-      )}
-      {isDelivery && ['packed', 'courier_booked'].includes(status) && (
-        <button className={secondary} disabled={busy !== null} onClick={() => setModal('packing')}>
-          Re-check packing…
-        </button>
-      )}
-      {isShipping && ['packed', 'courier_booked'].includes(status) && (
-        <button className={hasLabel ? secondary : primary} disabled={busy !== null} onClick={() => setModal('label')}>
-          {label?.status === 'purchased' ? 'Print label again…'
-            : label?.status === 'pending' ? 'Label being bought…'
-            : 'Buy & print Royal Mail label'}
-        </button>
+      {isDelivery && (
+        <div className="flex flex-wrap gap-2">
+          {status === 'new' && (
+            <button className={small} disabled={busy !== null}
+              onClick={() => call('ack', `/api/orders/${order.id}/acknowledge`, undefined, `${order.order_number} acknowledged`)}>
+              {busy === 'ack' ? 'Updating…' : 'Just acknowledge'}
+            </button>
+          )}
+          {packed && <button className={small} disabled={busy !== null} onClick={() => setModal('packing')}>Check the packing again</button>}
+          {!isShipping && ['preparing', 'packed'].includes(status) && (
+            <button className={small} disabled={busy !== null} onClick={() => setModal('courier')}>Courier booked…</button>
+          )}
+          {canFulfil && !handover && (
+            <button className={small} disabled={busy !== null} onClick={() => setModal('fulfill')}>Mark fulfilled…</button>
+          )}
+        </div>
       )}
       {isShipping && isDemoOrder(order) && (
-        <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800 ring-1 ring-sky-200">
-          Practice order (tagged &ldquo;demo&rdquo;) — nothing is bought or changed in Shopify.
+        <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 ring-1 ring-sky-200">
+          Practice order (tagged &ldquo;demo&rdquo;). Nothing is bought or changed in Shopify.
         </p>
       )}
-      {isShipping && ['packed', 'courier_booked'].includes(status) && !hasLabel && (
-        <p className="text-xs text-stone-400">
-          Royal Mail Tracked 24. You&apos;ll print the order slip for inside the box, enter the box size and weight, then print the label on the Munbyn.
-        </p>
-      )}
-      {isDelivery && !isShipping && ['preparing', 'packed'].includes(status) && (
-        <button className={secondary} disabled={busy !== null} onClick={() => setModal('courier')}>
-          Courier booked…
-        </button>
-      )}
-      {isDelivery && ['preparing', 'packed', 'courier_booked'].includes(status) && (
-        <button className={primary} disabled={busy !== null} onClick={() => setModal('fulfill')}>
-          Mark fulfilled…
-        </button>
-      )}
-
-      {/* The "YOUR ORDER" slip that goes in the box — any time before it ships */}
-      <PrintSlipButton orderId={order.id} className={secondary} />
 
       {isPickup && !hasOpenPickupGroup && !['fulfilled', 'cancelled', 'refunded'].includes(status) && (
         <p className="pt-1 text-xs text-stone-400">
@@ -282,7 +268,7 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
           busy={busy === 'courier'}
         />
       )}
-    </aside>
+    </section>
   );
 }
 

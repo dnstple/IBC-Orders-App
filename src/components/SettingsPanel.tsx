@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
-import { sanitizePackages, PACKAGES_SETTING_KEY } from '@/lib/packages';
+import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY } from '@/lib/packages';
 import { isStationOnline, PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 
 interface Setting { key: string; value: Record<string, unknown> }
@@ -310,12 +310,14 @@ function PackagesSection({ settings }: { settings: Setting[] }) {
     <section className="rounded-xl border border-cocoa-100 bg-white p-5">
       <h2 className="font-semibold">Box sizes</h2>
       <p className="mt-1 text-xs text-stone-500">
-        Shown as a dropdown when buying a shipping label. Keep it the same as Shopify → Settings → Shipping and
+        Shown as lettered buttons when buying a shipping label. The letter goes by the order below, so write it on
+        the shelf or the box, and add new boxes at the end. Keep it the same as Shopify → Settings → Shipping and
         delivery → Packages (Shopify doesn&apos;t let apps read that list). Outside sizes, in cm.
       </p>
       <div className="mt-3 space-y-2">
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,1fr)_4rem_4rem_4rem_auto] items-center gap-2">
+          <div key={i} className="grid grid-cols-[2.5rem_minmax(0,1fr)_3.25rem_3.25rem_3.25rem_auto] items-center gap-2">
+            <span aria-hidden className={`flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-white ${boxBadge(i).colour}`}>{boxBadge(i).letter}</span>
             <input aria-label="Box name" placeholder="Name" value={r.name} onChange={(e) => update(i, { name: e.target.value })} className={cell} />
             <input aria-label="Length cm" placeholder="L" inputMode="decimal" value={r.lengthCm} onChange={(e) => update(i, { lengthCm: e.target.value })} className={cell} />
             <input aria-label="Width cm" placeholder="W" inputMode="decimal" value={r.widthCm} onChange={(e) => update(i, { widthCm: e.target.value })} className={cell} />

@@ -4,55 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { londonDateKey } from '@/lib/dates';
 
 /**
- * "Today's sheet": the orders someone has added with + to see on one page.
- * Kept on this device only and starts empty each day (London time).
- */
-const KEY = 'ibc-order-sheet';
-const EVENT = 'ibc-order-sheet-change';
-
-function read(): string[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { day: string; ids: string[] } | null;
-    return raw && raw.day === londonDateKey(new Date()) && Array.isArray(raw.ids) ? raw.ids : [];
-  } catch {
-    return [];
-  }
-}
-
-function write(ids: string[]) {
-  localStorage.setItem(KEY, JSON.stringify({ day: londonDateKey(new Date()), ids }));
-  window.dispatchEvent(new Event(EVENT));
-}
-
-export function useOrderSheet() {
-  const [ids, setIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    const sync = () => setIds(read());
-    sync();
-    window.addEventListener(EVENT, sync);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener(EVENT, sync);
-      window.removeEventListener('storage', sync);
-    };
-  }, []);
-
-  const toggle = useCallback((id: string) => {
-    const now = read();
-    write(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
-  }, []);
-  const addMany = useCallback((add: string[]) => {
-    const now = read();
-    write([...now, ...add.filter((id) => !now.includes(id))]);
-  }, []);
-  const remove = useCallback((id: string) => write(read().filter((x) => x !== id)), []);
-  const clear = useCallback(() => write([]), []);
-
-  return { ids, toggle, addMany, remove, clear };
-}
-
-/**
  * "Got it" ticks for items while walking the shop. Per device, cleared each day.
  * Key = order id + item position, so the same tick shows on the tile and the sheet.
  */

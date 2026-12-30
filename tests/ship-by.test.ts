@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { OrderRow } from '@/types/db';
-import { prevShippingDay, nextShippingDay, shipByDate, shipBy } from '@/lib/ship-by';
+import { prevShippingDay, nextShippingDay, shipByDate, shipBy, dueToPostToday, postDayHeading } from '@/lib/ship-by';
 
 const order = (over: Partial<OrderRow>): OrderRow =>
   ({
@@ -65,5 +65,30 @@ describe('ship-by state on the tile', () => {
     expect(shipBy(order({ delivery_date: '2026-12-10', internal_status: 'fulfilled' }), at('2026-12-09'))).toBeNull();
     expect(shipBy(order({ delivery_date: '2026-12-10', shopify_fulfillment_status: 'FULFILLED' }), at('2026-12-09'))).toBeNull();
     expect(shipBy(order({ delivery_date: '2026-12-10', cancelled_at: '2026-12-03T10:00:00Z' }), at('2026-12-09'))).toBeNull();
+  });
+});
+
+describe('deliveries by posting day', () => {
+  const now = at('2026-12-30', '10:00:00');
+  const o = (id: string, over: Partial<OrderRow>) => order({ id, test: false, ...over } as Partial<OrderRow>);
+
+  it('lists what must be posted today, late ones first, and nothing else', () => {
+    const list = dueToPostToday([
+      o('later', { delivery_date: '2027-01-05' }),
+      o('today', { delivery_date: '2026-12-31' }),
+      o('late', { delivery_date: '2026-12-30' }),
+      o('collected', { delivery_date: '2026-12-31', shopify_fulfillment_status: 'FULFILLED' }),
+      o('test', { delivery_date: '2026-12-31', test: true }),
+      o('courier', { delivery_option: 'sameday', delivery_date: '2026-12-30' }),
+      o('pickup', { pickup_requested: true }),
+    ], now);
+    expect(list.map((x) => x.id)).toEqual(['late', 'today']);
+  });
+
+  it('heads each group with the posting day', () => {
+    expect(postDayHeading('2026-12-29', now)).toEqual({ text: 'Overdue: should have been posted Tue 29 Dec', overdue: true });
+    expect(postDayHeading('2026-12-30', now).text).toBe('Post today (Wed 30 Dec)');
+    expect(postDayHeading('2026-12-31', now).text).toBe('Post tomorrow (Thu 31 Dec)');
+    expect(postDayHeading('2027-01-04', now).text).toBe('Post Mon 4 Jan');
   });
 });

@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import type { OrderRow, LineItemRow } from '@/types/db';
-import { isPickupOrder, sortLeaveTime, sortDelivery, operationalDateKey, isUndatedDelivery } from '@/lib/operational';
+import { isPickupOrder, sortLeaveTime, sortDelivery, operationalDateKey } from '@/lib/operational';
 import { isSameDayCourier, isDeliveryChargeLine } from '@/lib/courier';
 import { dayGroupLabel, formatLondonDate, formatLondonFull, londonDateKey } from '@/lib/dates';
 import { OrderCard } from '@/components/OrderCard';
 import { FulfilledToday } from '@/components/FulfilledToday';
-import { tileFlagsByOrder, withoutBoxedHamperHeaders, type TileFlags } from '@/lib/tile-flags';
+import { tileFlagsByOrder, withoutHamperHeaders, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useNewOrderAlert } from '@/hooks/useNewOrderAlert';
-import { useOrderSheet } from '@/hooks/useOrderSheet';
+import { dueToPostToday, postDayHeading, shipByDate } from '@/lib/ship-by';
+import { IDLE_EVENT } from '@/components/IdleReturnHome';
 import { quickLinesByOrder, type QuickLine } from '@/lib/quick-view';
 import Link from 'next/link';
 
@@ -22,7 +23,7 @@ const TERMINAL = ['fulfilled', 'cancelled', 'refunded'];
 /**
  * Pickups / Deliveries boards. Live (non-fulfilled, non-cancelled) orders
  * only, grouped by day and ordered strictly by time: pickups by collection
- * slot, deliveries by order time. Overdue days surface at the top in amber.
+ * slot, deliveries by the day they must be POSTED, then order time. Overdue days surface at the top in amber.
  */
 export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
@@ -30,7 +31,6 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const [tileFlags, setTileFlags] = useState<Record<string, TileFlags>>({});
   const [quickLines, setQuickLines] = useState<Record<string, QuickLine[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const sheet = useOrderSheet();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastGoodAt, setLastGoodAt] = useState<Date | null>(null);
   const retryCount = useRef(0);
@@ -63,7 +63,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           .in('order_id', ids);
         const lines = (li ?? []) as Pick<LineItemRow, 'order_id' | 'quantity' | 'refunded_quantity' | 'sku' | 'title' | 'variant_title' | 'properties'>[];
         const counts: Record<string, number> = {};
-        for (const item of withoutBoxedHamperHeaders(lines)) {
+        for (const item of withoutHamperHeaders(lines)) {
           if (isDeliveryChargeLine(item.sku)) continue; // the charge is not a thing
           counts[item.order_id] = (counts[item.order_id] ?? 0) + item.quantity;
         }
@@ -94,6 +94,13 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   }, [load]);
   useRealtimeOrders(() => void load());
 
+  // Left alone for a while: close the quick views, back to plain tiles.
+  useEffect(() => {
+    const collapse = () => setExpanded(new Set());
+    window.addEventListener(IDLE_EVENT, collapse);
+    return () => window.removeEventListener(IDLE_EVENT, collapse);
+  }, []);
+
   // Same-day courier orders live on the Pickups screen: a courier order is
   // a pickup with a rider, and one screen should answer "what is leaving
   // this building today, and when".
@@ -110,19 +117,18 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const hasUnread = useMemo(() => visible.some((o) => o.internal_status === 'new'), [visible]);
   useNewOrderAlert(hasUnread);
 
-  /** Undated deliveries (standard shipping / pre-picker orders) have no day
-   *  they're wanted on — they group separately, after every dated day. */
+  /** Old orders with no delivery choice have no posting day, so they get their own group. */
   const undated = useMemo(
-    () => (board === 'deliveries' ? sortDelivery(visible.filter(isUndatedDelivery)) : []),
+    () => (board === 'deliveries' ? sortDelivery(visible.filter((o) => !shipByDate(o))) : []),
     [visible, board]
   );
 
   /** Day groups, ascending; within each day strictly by time. */
   const days = useMemo(() => {
-    const dated = board === 'deliveries' ? visible.filter((o) => !isUndatedDelivery(o)) : visible;
+    const dated = board === 'deliveries' ? visible.filter((o) => shipByDate(o)) : visible;
     const byDay = new Map<string, OrderRow[]>();
     for (const o of dated) {
-      const key = operationalDateKey(o);
+      const key = (board === 'deliveries' ? shipByDate(o) : null) ?? operationalDateKey(o);
       const list = byDay.get(key) ?? [];
       list.push(o);
       byDay.set(key, list);
@@ -143,20 +149,12 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-  const allIds = [...undated, ...days.flatMap((d) => d.orders)].map((o) => o.id);
-  const allOpen = allIds.length > 0 && allIds.every((id) => expanded.has(id));
-  const todayIds = days.filter((d) => d.dateKey <= todayKey).flatMap((d) => d.orders.map((o) => o.id));
-
-  // Quick view and Today's sheet are for packing deliveries; pickups keep the plain tiles.
-  const sheetTools = board === 'deliveries';
+  const todayCount = board === 'deliveries' ? dueToPostToday(visible).length : 0;
 
   const card = (o: OrderRow) => (
     <OrderCard
       key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()}
-      {...(sheetTools && {
-        lines: quickLines[o.id] ?? [], expanded: expanded.has(o.id), onToggleExpanded: () => toggleExpanded(o.id),
-        onSheet: sheet.ids.includes(o.id), onToggleSheet: () => sheet.toggle(o.id),
-      })}
+      lines={quickLines[o.id] ?? []} expanded={expanded.has(o.id)} onToggleExpanded={() => toggleExpanded(o.id)}
     />
   );
 
@@ -197,32 +195,14 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
           </button>
         </div>
       )}
-      {sheetTools && allIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/sheet"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-cocoa-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cocoa-600"
-          >
-            📋 Today&apos;s sheet
-            <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{sheet.ids.length}</span>
-          </Link>
-          {todayIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => sheet.addMany(todayIds)}
-              className="min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
-            >
-              + Add today&apos;s deliveries ({todayIds.length})
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setExpanded(allOpen ? new Set() : new Set(allIds))}
-            className="ml-auto min-h-11 rounded-lg border border-cocoa-100 bg-white px-4 py-2 text-sm font-semibold text-cocoa-700 hover:border-cocoa-500"
-          >
-            {allOpen ? 'Hide all items ▴' : 'Show all items ▾'}
-          </button>
-        </div>
+      {board === 'deliveries' && (
+        <Link
+          href="/sheet"
+          className="flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-cocoa-700 px-5 py-3 text-lg font-semibold text-white hover:bg-cocoa-600"
+        >
+          See today&apos;s deliveries
+          <span className="rounded-full bg-white/20 px-3 py-0.5 text-base">{todayCount}</span>
+        </Link>
       )}
 
       {days.length === 0 && undated.length === 0 && (
@@ -231,11 +211,10 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
         </div>
       )}
 
-      {/* Standard shipping first: no requested day, so it's due soonest by default */}
       {undated.length > 0 && (
         <section className="min-w-0">
           <h2 className="mb-3 border-b border-cocoa-100 pb-1.5 text-base font-semibold text-cocoa-900">
-            Standard shipping <span className="font-normal text-stone-400">· {undated.length}</span>
+            No posting day set <span className="font-normal text-stone-400">· {undated.length}</span>
           </h2>
           <div className={GRID}>
             {undated.map((o) => (
@@ -247,9 +226,11 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
 
       {days.map(({ dateKey, orders: dayOrders }) => {
         const overdue = dateKey < todayKey;
-        const label = overdue
-          ? `Overdue — ${formatLondonDate(new Date(`${dateKey}T12:00:00Z`))}`
-          : dayGroupLabel(new Date(`${dateKey}T12:00:00Z`));
+        const label = board === 'deliveries'
+          ? postDayHeading(dateKey).text
+          : overdue
+            ? `Overdue — ${formatLondonDate(new Date(`${dateKey}T12:00:00Z`))}`
+            : dayGroupLabel(new Date(`${dateKey}T12:00:00Z`));
         return (
           <section key={dateKey} className="min-w-0">
             <h2 className={`mb-3 border-b pb-1.5 text-base font-semibold ${

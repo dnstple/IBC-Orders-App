@@ -81,3 +81,23 @@ export function tileFlagsByOrder(lines: Array<TileFlagLine & { order_id: string 
   }
   return out;
 }
+
+/** "Large wicker basket" for the top of the order page, or null when there's no basket to pack. */
+export function basketSummary(lines: Array<TileFlagLine & { variant_title?: string | null }>): string | null {
+  if (!lines.some(needsBasket)) return null;
+  // "Small basket, the rest packed separately" says more than the basket's own line.
+  const packing = lines.filter(isHamperHeader).map((l) => propValue(l, 'packing')).find((p) => /basket/i.test(p));
+  if (packing) return packing;
+  const basket = lines.find((l) => /\bwicker\b/i.test(l.title ?? '') && needsBasket(l));
+  const size = basket?.variant_title && basket.variant_title !== 'Default Title' ? basket.variant_title : null;
+  return size ? `${size} wicker basket` : 'Wicker basket';
+}
+
+/** The order page's items: every hamper header goes when its items have their own lines. */
+export function withoutHamperHeaders<T extends TileFlagLine>(lines: T[]): T[] {
+  return lines.filter((l) => {
+    if (!isHamperHeader(l)) return true;
+    const group = propValue(l, '_bundle group') || propValue(l, 'bundle id');
+    return !lines.some((o) => o !== l && group !== '' && propValue(o, '_bundle group') === group);
+  });
+}

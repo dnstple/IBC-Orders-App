@@ -44,7 +44,7 @@ export function validatePackage(raw: Partial<Record<keyof PackageInput, unknown>
   } else if (weightGrams < 10) {
     errors.weightGrams = `${weightGrams} g looks too light — enter the weight in grams (1 kg = 1000 g)`;
   } else if (weightGrams > MAX_WEIGHT_GRAMS) {
-    errors.weightGrams = 'Royal Mail Tracked 24 takes parcels up to 20 kg (20000 g)';
+    errors.weightGrams = `${weightGrams} g is ${Math.round(weightGrams / 100) / 10} kg. Royal Mail Tracked 24 takes up to 20 kg. Check for an extra zero.`;
   }
 
   if (!errors.lengthCm && !errors.widthCm && !errors.heightCm) {
@@ -123,11 +123,11 @@ export function labelServiceConfig(env: Record<string, string | undefined> = pro
 export function explainLabelError(code: string | null | undefined, message: string): string {
   switch (code) {
     case 'RATES_NOT_FOUND':
-      return 'Royal Mail Tracked 24 isn\'t available for this parcel. Check the box size and weight, then try again — if it keeps happening, ask a manager.';
+      return 'Royal Mail Tracked 24 isn\'t available for this parcel. Check the box size, the weight and the postcode, then try again. If it keeps happening, ask a manager.';
     case 'CARRIER_NOT_AVAILABLE':
       return 'Royal Mail isn\'t available right now. Wait a minute and try again.';
     case 'SHIPPING_DATE_IN_THE_PAST':
-      return 'The iPad clock may be wrong. Try again.';
+      return 'Shopify didn\'t accept the posting time. Try again.';
     case 'FULFILLMENT_ORDER_INVALID':
       return 'Shopify says this order can\'t be shipped yet (it may already be fulfilled or on hold). Ask a manager.';
     default:
