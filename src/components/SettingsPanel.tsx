@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
 import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY } from '@/lib/packages';
 import { AUTO_SLIPS_KEY, autoSlipsOn } from '@/lib/auto-slips';
+import { passwordProblem } from '@/lib/password-rules';
 import { KITCHEN_KEY, kitchenOn } from '@/lib/kitchen-ticket';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { isStationOnline, PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
@@ -151,6 +152,8 @@ function StaffAccessSection() {
   const [staff, setStaff] = useState<StaffRow[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [passwordFor, setPasswordFor] = useState<string | null>(null);
+  const [changed, setChanged] = useState<string | null>(null);
 
   async function load() {
     const res = await fetch('/api/admin/staff');
@@ -211,6 +214,10 @@ function StaffAccessSection() {
               <span className="text-stone-500">· {s.email} · {s.role}{s.is_active ? '' : ' · inactive'}</span>
             </div>
             <div className="flex gap-2">
+              {passwordFor !== s.id && (
+                <button onClick={() => { setPasswordFor(s.id); setChanged(null); }}
+                  className={`${btn} border border-stone-200 text-stone-600 hover:border-cocoa-500`}>Change password</button>
+              )}
               {s.role === 'suspended' ? (
                 <button disabled={busyId === s.id} onClick={() => act(s.id, 'restore')}
                   className={`${btn} border border-emerald-300 text-emerald-700 hover:bg-emerald-50`}>Restore access</button>
@@ -219,12 +226,64 @@ function StaffAccessSection() {
                   className={`${btn} border border-stone-200 text-stone-600 hover:border-red-300 hover:text-red-700`}>Suspend</button>
               )}
             </div>
+            {passwordFor === s.id && (
+              <ChangePassword person={s} onCancel={() => setPasswordFor(null)}
+                onSaved={() => { setPasswordFor(null); setChanged(s.id); }} />
+            )}
+            {changed === s.id && (
+              <p role="status" className="w-full rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
+                ✓ Password changed for {s.full_name}. Use the new one next time you log in to that account.
+              </p>
+            )}
           </li>
         ))}
         {staff === null && <li className="py-3 text-sm text-stone-400">Loading…</li>}
       </ul>
       {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     </section>
+  );
+}
+
+function ChangePassword({ person, onCancel, onSaved }: { person: StaffRow; onCancel: () => void; onSaved: () => void }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const problem = passwordProblem(password);
+    if (problem) { setError(problem); return; }
+    setBusy(true);
+    setError(null);
+    const res = await fetch('/api/admin/staff', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: person.id, action: 'set_password', password }),
+    }).catch(() => null);
+    setBusy(false);
+    if (res?.ok) { onSaved(); return; }
+    setError(res ? (await res.json().catch(() => ({}))).error ?? 'The password wasn\'t changed. Try again.'
+      : 'Couldn\'t reach the app, so check whether the new password works before trying again.');
+  }
+
+  return (
+    <form onSubmit={save} className="w-full rounded-lg bg-stone-50 p-3 ring-1 ring-stone-200">
+      <label className="block">
+        <span className="font-medium">New password for {person.full_name}</span>
+        <input type="text" value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }} disabled={busy} autoFocus
+          autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          className="mt-1.5 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base" />
+      </label>
+      <p className="mt-1.5 text-xs text-stone-500">
+        At least 8 characters. Note it down now, as you can&apos;t see it again. Devices already logged in stay logged in.
+      </p>
+      {error && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{error}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-cocoa-700 px-4 text-sm font-semibold text-white disabled:opacity-60">
+          {busy ? 'Saving…' : 'Save new password'}
+        </button>
+        <button type="button" onClick={onCancel} disabled={busy} className="min-h-11 rounded-lg border border-stone-200 bg-white px-4 text-sm text-stone-600">Cancel</button>
+      </div>
+    </form>
   );
 }
 

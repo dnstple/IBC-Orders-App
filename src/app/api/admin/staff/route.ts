@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/permissions';
+import { passwordProblem } from '@/lib/password-rules';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /**
  * Admin-only staff access management.
  * GET  → all profiles incl. pending requests (with email from auth).
  * POST → { userId, action: 'approve' | 'reject' | 'suspend' | 'restore', role? }
+ *        { userId, action: 'set_password', password }. Never log or return the password.
  * RLS + requireRole enforce this server-side; UI hiding is cosmetic.
  */
 export async function GET() {
@@ -36,6 +38,15 @@ export async function POST(req: NextRequest) {
   if (!target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
   if (target.id === gate.staff.id && ['reject', 'suspend'].includes(action)) {
     return NextResponse.json({ error: 'You cannot suspend your own admin account' }, { status: 400 });
+  }
+
+  if (action === 'set_password') {
+    const password = typeof body.password === 'string' ? body.password : '';
+    const problem = passwordProblem(password);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+    const { error } = await db.auth.admin.updateUserById(target.id, { password });
+    if (error) return NextResponse.json({ error: `The password wasn't changed: ${error.message}` }, { status: 400 });
+    return NextResponse.json({ ok: true });
   }
 
   let update: Record<string, unknown>;
