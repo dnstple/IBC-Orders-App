@@ -7,4 +7,4 @@ At 7am the app puts one ticket, "IBC deliveries", on the Fitzrovia kitchen scree
 - If Square fails, the same ticket is retried under the same id, so it can't show twice. From 8am staff also get one notification.
 - After 7pm the £0 order is closed in Square.
 
-To switch on: run migration `0013_kitchen_tickets.sql`, add `SQUARE_ACCESS_TOKEN` in Vercel (from a separate Square app with only `ORDERS_READ`, `ORDERS_WRITE`, `PAYMENTS_WRITE`, `ITEMS_READ`), redeploy, then tick Settings > Kitchen screen. It is off until then.
+To switch on: run migration `0013_kitchen_tickets.sql`, add `SQUARE_ACCESS_TOKEN` in Vercel (the production token of a separate Square app; these tokens always have full account access, so mark it Sensitive. Limited permissions would need OAuth), redeploy, then tick Settings > Kitchen screen. It is off until then.
