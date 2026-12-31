@@ -38,6 +38,20 @@ export function QuickItems({ orderId, lines, label }: { orderId: string; lines: 
                   {l.details.map((d, j) => (
                     <span key={j} className={`block text-xs ${done ? '' : 'text-stone-600'}`}>{d}</span>
                   ))}
+                  {l.lists?.map((list) => (
+                    <span key={list.name} className="mt-1 block">
+                      {!/^gift box selection$/i.test(list.name.trim()) && <span className="block text-xs">{list.name}:</span>}
+                      {list.entries.map((entry, j) => {
+                        const [, n, name] = /^(\d+)\s*[×x]\s*(.+)$/.exec(entry) ?? [null, '', entry];
+                        return (
+                          <span key={j} className="flex gap-2 leading-6">
+                            <span className={`w-8 shrink-0 text-right font-semibold ${done ? '' : 'text-cocoa-900'}`}>{n} ×</span>
+                            <span className="min-w-0">{name}</span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                  ))}
                 </span>
               </label>
             </li>

@@ -8,6 +8,8 @@ export interface QuickLine {
   variant: string | null;
   /** Options and add-ons the customer chose, one per entry. */
   details: string[];
+  /** Multi-item choices, such as a gift box's flavours: one entry per row. */
+  lists?: Array<{ name: string; entries: string[] }>;
 }
 
 export interface QuickLineSource {
@@ -38,13 +40,14 @@ export function quickLinesByOrder(lines: QuickLineSource[]): Record<string, Quic
     if (quantity <= 0 || isDeliveryChargeLine(l.sku) || isHamperHeader(l, lines)) continue;
     const variant = l.variant_title && l.variant_title !== 'Default Title' ? l.variant_title : null;
     const details: string[] = [];
+    const lists: NonNullable<QuickLine['lists']> = [];
     for (const p of cleanLineItemProperties(l.properties ?? [])) {
       const picks = asSelectionList(p.value);
       if (/^selection$/i.test(p.name.trim())) details.push(p.value.replace(/\s*\(selection [^)]*\)\s*$/i, ''));
-      else if (picks) details.push(`${p.name}: ${picks.join(', ')}`);
+      else if (picks) lists.push({ name: p.name, entries: picks });
       else details.push(`${p.name}: ${p.value}`);
     }
-    (out[l.order_id] ??= []).push({ quantity, title: l.title, variant, details });
+    (out[l.order_id] ??= []).push({ quantity, title: l.title, variant, details, ...(lists.length > 0 && { lists }) });
   }
   return out;
 }
