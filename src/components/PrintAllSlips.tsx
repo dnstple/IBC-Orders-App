@@ -10,7 +10,13 @@ import { PrintDialog } from '@/components/PrintDialog';
 type Warning = { order: string; text: string };
 
 /** Every order slip on the page, one label each, in page order. Slips that fail are named; the rest still print. */
-export function PrintAllSlips({ orders }: { orders: OrderRow[] }) {
+export function PrintAllSlips({ orders, again = false, some = false }: {
+  orders: OrderRow[];
+  /** They've all printed once already. */
+  again?: boolean;
+  /** Others on the page have printed; these are the ones left. */
+  some?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
@@ -67,7 +73,7 @@ export function PrintAllSlips({ orders }: { orders: OrderRow[] }) {
     <>
       <button type="button" onClick={() => { void shop.refresh(); setOpen(true); }} disabled={orders.length === 0}
         className="min-h-12 rounded-xl bg-cocoa-700 px-5 py-2.5 text-base font-semibold text-white hover:bg-cocoa-600 disabled:opacity-60">
-        Print all order slips ({orders.length})
+        {again ? 'Reprint all order slips' : some ? 'Print the missing slips' : 'Print all order slips'} ({orders.length})
       </button>
       {open && (
         <PrintDialog

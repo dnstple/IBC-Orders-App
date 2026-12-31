@@ -11,6 +11,7 @@ import { orderChips } from '@/lib/orders-view';
 import { formatLondonFull, formatLondonDate, formatLondonTime } from '@/lib/dates';
 import { basketSummary, withoutHamperHeaders } from '@/lib/tile-flags';
 import { shipBy } from '@/lib/ship-by';
+import { itemsKey } from '@/lib/auto-slips';
 import { ActionsPanel } from '@/components/ActionsPanel';
 import { BackButton } from '@/components/BackButton';
 import { VariantTag } from '@/components/VariantTag';
@@ -228,7 +229,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
         )}
 
         {/* 3. What to do */}
-        <ActionsPanel order={o} groups={ffGroups} lineItems={lineItems} role={role} label={(labelRow as ShippingLabelRow | null) ?? null} />
+        <ActionsPanel order={o} groups={ffGroups} lineItems={lineItems} slipKey={itemsKey(allLineItems)} role={role} label={(labelRow as ShippingLabelRow | null) ?? null} />
 
         {/* 4. What's in it */}
         <section>

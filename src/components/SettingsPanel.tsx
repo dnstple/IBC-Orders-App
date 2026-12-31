@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
 import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY } from '@/lib/packages';
+import { AUTO_SLIPS_KEY, autoSlipsOn } from '@/lib/auto-slips';
+import { supabaseBrowser } from '@/lib/supabase/client';
 import { isStationOnline, PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 
 interface Setting { key: string; value: Record<string, unknown> }
@@ -381,6 +383,38 @@ function WriteErrorsSection() {
   );
 }
 
+function AutoSlipsSwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    supabaseBrowser().from('app_settings').select('value').eq('key', AUTO_SLIPS_KEY).maybeSingle()
+      .then(({ data }) => setOn(autoSlipsOn(data?.value)));
+  }, []);
+  async function change(next: boolean) {
+    setError(null);
+    setOn(next);
+    const res = await fetch('/api/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ auto_slips_enabled: next }),
+    }).catch(() => null);
+    if (!res?.ok) { setOn(!next); setError('Couldn\'t save that. Try again.'); }
+  }
+  if (on === null) return null;
+  return (
+    <div className="mt-4 border-t border-stone-100 pt-4">
+      <label className="flex min-h-11 items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-cocoa-700" checked={on} onChange={(e) => void change(e.target.checked)} />
+        <span>
+          <span className="block font-medium">Print order slips automatically</span>
+          <span className="block text-xs text-stone-500">
+            Slips for everything being posted that day print from 7am. Orders that come in before the 11am cut-off print within a few minutes.
+          </span>
+        </span>
+      </label>
+      {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 /* ── Shop printer: the Mac that prints slips for every device ─────────── */
 function ShopPrinterSection({ isAdmin }: { isAdmin: boolean }) {
   const { station, progress, send, refresh } = useShopPrinter();
@@ -446,6 +480,7 @@ function ShopPrinterSection({ isAdmin }: { isAdmin: boolean }) {
         {msg && <span className="text-sm text-stone-500">{msg}</span>}
       </div>
       {progress && <p role="status" className={`mt-2 text-sm ${PROGRESS_CLASS[progress.tone]}`}>{progress.text}</p>}
+      {station && <AutoSlipsSwitch />}
 
       {command && (
         <div className="mt-4 rounded-lg bg-stone-50 p-4 ring-1 ring-stone-200">

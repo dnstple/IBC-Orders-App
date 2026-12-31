@@ -19,7 +19,10 @@ export class JustPrintedError extends Error {}
 /** Queue a print for an order. One already waiting is reused, so a double tap prints once. */
 export async function queueOrderPrint(job: {
   stationId: string; kind: 'slip' | 'label'; orderId: string; orderNumber: string; pdf: Uint8Array;
-  staff: { id: string; fullName: string | null };
+  /** Null when the app printed it by itself. */
+  staff: { id: string; fullName: string | null } | null;
+  itemsKey?: string | null;
+  warnings?: string[];
 }): Promise<string> {
   const db = supabaseAdmin();
   const { data, error } = await db.from('print_jobs').insert({
@@ -28,8 +31,11 @@ export async function queueOrderPrint(job: {
     order_id: job.orderId,
     order_number: job.orderNumber,
     pdf_base64: Buffer.from(job.pdf).toString('base64'),
-    requested_by: job.staff.id,
-    requested_by_name: job.staff.fullName,
+    requested_by: job.staff?.id ?? null,
+    requested_by_name: job.staff?.fullName ?? null,
+    auto: !job.staff,
+    items_key: job.itemsKey ?? null,
+    warnings: job.warnings ?? [],
   }).select('id').single();
   if (data) return data.id;
   if (error?.code !== '23505') throw error ?? new Error('no job returned');

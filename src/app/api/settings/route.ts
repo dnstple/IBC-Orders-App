@@ -49,6 +49,9 @@ export async function POST(req: NextRequest) {
       updated_by: gate.staff.id,
     });
   }
+  if (typeof body.auto_slips_enabled === 'boolean') {
+    rows.push({ key: 'auto_slips', value: { enabled: body.auto_slips_enabled }, updated_by: gate.staff.id });
+  }
   if (rows.length === 0) return NextResponse.json({ ok: true });
   const { error } = await db.from('app_settings').upsert(rows);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

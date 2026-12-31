@@ -11,6 +11,9 @@ import { tileFlagsByOrder, type TileFlags } from '@/lib/tile-flags';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { QuickItems } from '@/components/QuickItems';
 import { PrintAllSlips } from '@/components/PrintAllSlips';
+import { SlipTag } from '@/components/SlipStatus';
+import { useSlipJobs } from '@/hooks/useSlipJobs';
+import { itemsKeysByOrder, slipState, type SlipState } from '@/lib/auto-slips';
 
 /** Today's deliveries: everything to post today (and anything late), order by order, on one page. */
 export function OrderSheet() {
@@ -18,6 +21,8 @@ export function OrderSheet() {
   const [lines, setLines] = useState<Record<string, QuickLine[]>>({});
   const [flags, setFlags] = useState<Record<string, TileFlags>>({});
   const [error, setError] = useState<string | null>(null);
+
+  const [slipKeys, setSlipKeys] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const supabase = supabaseBrowser();
@@ -30,6 +35,7 @@ export function OrderSheet() {
       const { data: li, error: e2 } = await supabase.from('order_line_items')
         .select('order_id, quantity, refunded_quantity, sku, title, variant_title, properties').in('order_id', ids);
       if (e2) { setError(e2.message); return; }
+      setSlipKeys(itemsKeysByOrder((li ?? []) as QuickLineSource[]));
       setLines(quickLinesByOrder((li ?? []) as QuickLineSource[]));
       setFlags(tileFlagsByOrder((li ?? []) as QuickLineSource[]));
     }
@@ -41,6 +47,11 @@ export function OrderSheet() {
   useRealtimeOrders(() => void load());
 
   const today = useMemo(() => dueToPostToday(open ?? []), [open]);
+  const slips = useSlipJobs(today.map((o) => o.id), 15_000);
+  const slipOf = (o: OrderRow) => slipState(slips.byOrder[o.id] ?? [], slipKeys[o.id]);
+  /** Nothing to print: it's on paper and still right, or the box is already packed. */
+  const slipDone = (o: OrderRow) => { const s = slipOf(o); return o.internal_status === 'packed' || (s.kind === 'printed' && !s.changed); };
+  const printed = today.filter(slipDone).length;
   // Nothing to do today: say when the next one is.
   const next = useMemo(() => {
     const days = (open ?? []).filter((o) => !o.test && shipBy(o)).map((o) => shipByDate(o)!).sort();
@@ -57,9 +68,12 @@ export function OrderSheet() {
           <h2 className="text-xl font-semibold text-cocoa-900">Today&apos;s deliveries</h2>
           <p className="text-sm text-stone-600">
             {formatLondonDate(new Date())}{open && ` · ${today.length} to post`}
+            {slips.loaded && printed > 0 && ` · ${printed === today.length ? 'all slips done' : `${printed} of ${today.length} slips done`}`}
           </p>
         </div>
-        {today.length > 0 && <PrintAllSlips orders={today} />}
+        {today.length > 0 && slips.loaded && (
+          <PrintAllSlips orders={printed === today.length ? today : today.filter((o) => !slipDone(o))} again={printed === today.length} some={printed > 0} />
+        )}
       </div>
 
       {error && (
@@ -76,14 +90,14 @@ export function OrderSheet() {
 
       {today.length > 0 && (
         <div className="divide-y-2 divide-cocoa-100 rounded-xl border border-cocoa-100 bg-white">
-          {today.map((o) => <SheetOrder key={o.id} order={o} lines={lines[o.id] ?? []} flags={flags[o.id]} />)}
+          {today.map((o) => <SheetOrder key={o.id} order={o} lines={lines[o.id] ?? []} flags={flags[o.id]} slip={slipOf(o)} />)}
         </div>
       )}
     </div>
   );
 }
 
-function SheetOrder({ order, lines, flags }: { order: OrderRow; lines: QuickLine[]; flags?: TileFlags }) {
+function SheetOrder({ order, lines, flags, slip }: { order: OrderRow; lines: QuickLine[]; flags?: TileFlags; slip: SlipState }) {
   const ship = shipBy(order);
   return (
     <section className="p-4 sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
@@ -95,6 +109,7 @@ function SheetOrder({ order, lines, flags }: { order: OrderRow; lines: QuickLine
         {['preparing', 'packed'].includes(order.internal_status) && (
           <p className="mt-1 text-sm text-indigo-800">{order.internal_status === 'packed' ? 'Packed' : 'Being prepared'}</p>
         )}
+        <div className="mt-1.5"><SlipTag state={slip} /></div>
       </div>
       <div className="min-w-0">
         {order.note?.trim() && (

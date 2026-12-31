@@ -15,6 +15,8 @@ import { dueToPostToday, postDayHeading, shipByDate } from '@/lib/ship-by';
 import { IDLE_EVENT } from '@/components/IdleReturnHome';
 import { quickLinesByOrder, type QuickLine } from '@/lib/quick-view';
 import Link from 'next/link';
+import { useSlipJobs } from '@/hooks/useSlipJobs';
+import { itemsKeysByOrder, slipState } from '@/lib/auto-slips';
 
 const GRID = 'grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))]';
 const RETRY_DELAYS = [2000, 8000]; // limited backoff — never infinite
@@ -29,6 +31,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [tileFlags, setTileFlags] = useState<Record<string, TileFlags>>({});
+  const [slipKeys, setSlipKeys] = useState<Record<string, string>>({});
   const [quickLines, setQuickLines] = useState<Record<string, QuickLine[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -69,6 +72,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
         }
         setItemCounts(counts);
         setTileFlags(tileFlagsByOrder(lines));
+        setSlipKeys(itemsKeysByOrder(lines));
         setQuickLines(quickLinesByOrder(lines));
       }
     } catch (err) {
@@ -114,6 +118,8 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
     [orders, board]
   );
 
+  const slips = useSlipJobs(visible.map((o) => o.id));
+
   const hasUnread = useMemo(() => visible.some((o) => o.internal_status === 'new'), [visible]);
   useNewOrderAlert(hasUnread);
 
@@ -153,7 +159,7 @@ export function OrdersBoard({ board }: { board: 'pickups' | 'deliveries' }) {
 
   const card = (o: OrderRow) => (
     <OrderCard
-      key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} onActioned={() => void load()}
+      key={o.id} order={o} itemCount={itemCounts[o.id]} flags={tileFlags[o.id]} slip={slipState(slips.byOrder[o.id] ?? [], slipKeys[o.id])} onActioned={() => void load()}
       lines={quickLines[o.id] ?? []} expanded={expanded.has(o.id)} onToggleExpanded={() => toggleExpanded(o.id)}
     />
   );

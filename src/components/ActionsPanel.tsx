@@ -8,6 +8,9 @@ import { toast } from '@/components/Toaster';
 import { PackingFlow } from '@/components/PackingFlow';
 import { LabelFlow } from '@/components/LabelFlow';
 import { PrintSlipButton } from '@/components/PrintSlipButton';
+import { SlipBanner } from '@/components/SlipStatus';
+import { useSlipJobs } from '@/hooks/useSlipJobs';
+import { slipState } from '@/lib/auto-slips';
 import { isDemoOrder } from '@/lib/demo';
 
 /**
@@ -23,10 +26,12 @@ import { isDemoOrder } from '@/lib/demo';
  * Every action disables while running, blocks double-clicks, reports
  * failures, and re-syncs state from Shopify rather than assuming success.
  */
-export function ActionsPanel({ order, groups, lineItems, role, label }: {
+export function ActionsPanel({ order, groups, lineItems, slipKey, role, label }: {
   order: OrderRow;
   groups: FulfillmentGroupRow[];
   lineItems: LineItemRow[];
+  /** Fingerprint of every line, to spot an order that changed after its slip printed. */
+  slipKey: string;
   role: 'staff' | 'manager' | 'admin';
   label: ShippingLabelRow | null;
 }) {
@@ -34,6 +39,11 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<'fulfill' | 'courier' | 'packing' | 'label' | null>(null);
+
+  const slips = useSlipJobs([order.id], 10_000);
+  const slip = slipState(slips.byOrder[order.id] ?? [], slipKey);
+  const slipLabel = slip.kind === 'printed' ? 'Reprint order slip' : 'Print order slip';
+  const slipDone = slip.kind === 'printed' && !slip.changed;
 
   const isPickup = order.pickup_requested || order.fulfillment_method === 'pickup';
   const isDelivery = !isPickup && ['local_delivery', 'shipping'].includes(order.fulfillment_method);
@@ -101,8 +111,8 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
         </p>
         {status === 'fulfilled' && (
           <div className="grid gap-3 sm:grid-cols-2">
+            <PrintSlipButton orderId={order.id} label={slipLabel} onSent={slips.refresh} className={secondary} />
             {reprint && <button className={secondary} onClick={() => setModal('label')}>Print shipping label again</button>}
-            <PrintSlipButton orderId={order.id} className={secondary} />
           </div>
         )}
         {modal === 'label' && (
@@ -122,7 +132,11 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
 
   return (
     <section aria-label="Actions" className="space-y-3">
+      {slips.loaded && <SlipBanner order={order} state={slip} autoOn={slips.autoOn} />}
       <div className="grid gap-3 sm:grid-cols-2">
+        {/* Step one: the "YOUR ORDER" slip. The kitchen makes the order from it, then it goes in the box. */}
+        <PrintSlipButton orderId={order.id} label={slipLabel} onSent={slips.refresh} className={secondary} />
+
         {!isDelivery && status === 'new' && (
           <button className={primary} disabled={busy !== null}
             onClick={() => call('ack', `/api/orders/${order.id}/acknowledge`, undefined, `${order.order_number} acknowledged`)}>
@@ -156,9 +170,6 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
         {handover && (
           <button className={primary} disabled={busy !== null} onClick={() => setModal('fulfill')}>Mark fulfilled…</button>
         )}
-
-        {/* The "YOUR ORDER" slip that goes in the box — any time before it ships */}
-        <PrintSlipButton orderId={order.id} className={secondary} />
       </div>
 
       {isDelivery && (
@@ -233,6 +244,7 @@ export function ActionsPanel({ order, groups, lineItems, role, label }: {
       {modal === 'label' && (
         <LabelFlow
           order={order}
+          slipPrinted={slipDone}
           initialLabel={label}
           onClose={() => { setModal(null); router.refresh(); }}
           onDone={() => {

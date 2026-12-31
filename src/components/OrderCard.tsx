@@ -12,12 +12,16 @@ import type { TileFlags } from '@/lib/tile-flags';
 import { shipBy, shipDayLabel, type ShipState } from '@/lib/ship-by';
 import type { QuickLine } from '@/lib/quick-view';
 import { QuickItems } from '@/components/QuickItems';
+import { SlipTag } from '@/components/SlipStatus';
+import type { SlipState } from '@/lib/auto-slips';
 
 interface Props {
   order: OrderRow;
   itemCount?: number;
   /** Personalised message / hamper flags, worked out from the line items. */
   flags?: TileFlags;
+  /** Whether the order slip has come out of the shop printer. */
+  slip?: SlipState;
   /** Hide the date line when the surrounding group already shows the day. */
   showDate?: boolean;
   onActioned?: () => void;
@@ -33,7 +37,7 @@ interface Props {
  * instead of breaking the list. No fixed widths — safe in any grid column.
  */
 export function OrderCard({
-  order, itemCount, flags, showDate = true, onActioned, lines, expanded = false, onToggleExpanded,
+  order, itemCount, flags, slip = { kind: 'none' }, showDate = true, onActioned, lines, expanded = false, onToggleExpanded,
 }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -248,7 +252,7 @@ export function OrderCard({
       {/* Extra-care flags: when to post it, a piped message to write, or a
           hamper to pack. Bold and on their own row so they're seen before the
           order is opened. */}
-      {(ship || flags?.message || flags?.hamper) && !op.isCancelled && (
+      {(ship || flags?.message || flags?.hamper || slip.kind !== 'none') && !op.isCancelled && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {ship && (
             <span
@@ -258,6 +262,7 @@ export function OrderCard({
               <span aria-hidden>📦</span> {ship.label}
             </span>
           )}
+          <SlipTag state={slip} />
           {flags?.message && (
             <span
               title={flags.messages.length ? flags.messages.map((m) => `“${m}”`).join('\n') : 'Personalised message (open the order for the text)'}

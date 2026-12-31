@@ -35,8 +35,10 @@ type Step = 'slip' | 'measure' | 'weight' | 'confirm' | 'buying' | 'failed' | 'u
 /** What the last "did it go through?" check found. */
 type Check = 'wait' | 'no_answer' | 'bought' | null;
 
-export function LabelFlow({ order, initialLabel, onClose, onDone }: {
+export function LabelFlow({ order, slipPrinted = false, initialLabel, onClose, onDone }: {
   order: OrderRow;
+  /** The slip is already on paper, so step one is only to put it in the box. */
+  slipPrinted?: boolean;
   initialLabel: ShippingLabelRow | null;
   onClose: () => void;
   onDone: () => void;
@@ -249,7 +251,7 @@ export function LabelFlow({ order, initialLabel, onClose, onDone }: {
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
         <div className="mx-auto max-w-xl">
-          {step === 'slip' && <SlipScreen order={order} />}
+          {step === 'slip' && <SlipScreen order={order} printed={slipPrinted} />}
           {step === 'measure' && <MeasureScreen form={form} setForm={setForm} errors={errors} />}
           {step === 'weight' && warning && <WeightScreen key={form.weightGrams} warning={warning} onSubmit={reweigh} />}
           {step === 'confirm' && <ConfirmScreen order={order} form={form} practice={practice} />}
@@ -310,7 +312,26 @@ const backBtn = 'min-h-12 rounded-xl border border-stone-200 px-5 py-3 text-sm f
 type Form = { lengthCm: string; widthCm: string; heightCm: string; weightGrams: string };
 
 /* ── Step 1: the order slip goes in the box before it is closed ───────── */
-function SlipScreen({ order }: { order: OrderRow }) {
+function SlipScreen({ order, printed }: { order: OrderRow; printed: boolean }) {
+  if (printed) {
+    return (
+      <div className="rounded-2xl border-2 border-emerald-600 bg-white p-5 shadow-sm">
+        <h2 className="text-xl font-semibold text-cocoa-900">Put the order slip in the box</h2>
+        <p className="mt-1 text-base font-semibold text-emerald-800">✓ Order slip already printed</p>
+        <ol className="mt-4 space-y-3 text-base text-stone-700">
+          <Instruction n={1}>Find the slip for <strong>{order.order_number}</strong> and check it matches the items.</Instruction>
+          <Instruction n={2}>Put it <strong>inside the box</strong>, on top of the items.</Instruction>
+          <Instruction n={3}>Close and tape the box, then click <strong>Next</strong> to weigh and measure it.</Instruction>
+        </ol>
+        <div className="mt-5">
+          <PrintSlipButton
+            orderId={order.id} label="Can't find it? Reprint order slip"
+            className="min-h-12 w-full rounded-xl border-2 border-cocoa-700 bg-white px-5 py-3 text-base font-semibold text-cocoa-700 hover:bg-cocoa-50"
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="rounded-2xl border-2 border-cocoa-300 bg-white p-5 shadow-sm">
       <h2 className="text-xl font-semibold text-cocoa-900">Print the order slip</h2>

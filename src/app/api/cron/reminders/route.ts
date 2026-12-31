@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { waitUntil } from '@vercel/functions';
+import { runAutoSlips } from '@/lib/auto-slips-run';
 import { requireCronSecret } from '@/lib/cron-auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { sendStaffPush } from '@/lib/push';
@@ -6,16 +8,22 @@ import { formatLondonTime } from '@/lib/dates';
 import { TERMINAL_STATUSES } from '@/types/db';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 /**
  * One-hour pickup/delivery reminders (runs every minute via Vercel cron).
  * Jobs are created idempotently at sync time; run_at is stored in UTC and
  * derived from Europe/London wall time, so BST/GMT is already accounted for.
  * The notification_events dedupe key guarantees at most one send per event.
+ *
+ * The same timer sends the day's order slips to the shop printer. That runs
+ * after the reply, because the timer service gives up on slow answers.
  */
 export async function GET(req: NextRequest) {
   const unauthorized = requireCronSecret(req);
   if (unauthorized) return unauthorized;
+
+  waitUntil(runAutoSlips().catch((err) => console.error('[auto slips] run failed', err)));
 
   const db = supabaseAdmin();
   const { data: due } = await db.from('scheduled_jobs')

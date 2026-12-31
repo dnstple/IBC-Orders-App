@@ -10,7 +10,11 @@ import { PrintDialog } from '@/components/PrintDialog';
  * computer. Allergen problems found on the website show here for staff —
  * they are never printed on the customer's slip.
  */
-export function PrintSlipButton({ orderId, className }: { orderId: string; className: string }) {
+export function PrintSlipButton({ orderId, className, label = 'Print order slip', onSent }: {
+  orderId: string; className: string; label?: string;
+  /** The slip is on its way to the shop printer. */
+  onSent?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,6 +26,7 @@ export function PrintSlipButton({ orderId, className }: { orderId: string; class
     if (shop.progress?.tone === 'busy') return;
     setError(null);
     setWarnings(await shop.send(`/api/orders/${orderId}/print-slip`));
+    onSent?.();
   }
 
   async function printHere() {
@@ -44,11 +49,11 @@ export function PrintSlipButton({ orderId, className }: { orderId: string; class
   return (
     <>
       <button type="button" className={className} onClick={() => { void shop.refresh(); setOpen(true); }}>
-        Print order slip
+        {label}
       </button>
       {open && (
         <PrintDialog
-          title="Print order slip"
+          title={label}
           note={<>The slip goes <strong>inside</strong> the box, on top of the items.</>}
           station={shop.station} shopProgress={shop.progress}
           onShop={() => void printAtShop()} onComputer={() => void printHere()}
