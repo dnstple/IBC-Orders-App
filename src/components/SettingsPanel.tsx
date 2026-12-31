@@ -388,7 +388,7 @@ function WriteErrorsSection() {
 function AutoSlipsSwitch() {
   return (
     <SettingSwitch storeKey={AUTO_SLIPS_KEY} field="auto_slips_enabled" read={autoSlipsOn} label="Print order slips automatically">
-      Slips for everything being posted that day print from 7am. Orders that come in before the 11am cut-off print within a few minutes.
+      Slips for everything being posted that day print from 7am. Orders that come in before the 10am cut-off print within a few minutes.
     </SettingSwitch>
   );
 }
@@ -398,7 +398,7 @@ function KitchenSection() {
     <section className="rounded-xl border border-cocoa-100 bg-white p-5">
       <h2 className="font-semibold">Kitchen screen</h2>
       <SettingSwitch storeKey={KITCHEN_KEY} field="kitchen_ticket_enabled" read={kitchenOn} label="Send the day&apos;s cakes to the Fitzrovia kitchen screen">
-        One ticket called &ldquo;IBC deliveries&rdquo; at 7am, with the cakes being posted that day. A cake ordered before the 11am cut-off goes on a second ticket.
+        One ticket called &ldquo;IBC deliveries&rdquo; at 7am, with the cakes being posted that day. A cake ordered before the 10am cut-off goes on a second ticket.
       </SettingSwitch>
     </section>
   );

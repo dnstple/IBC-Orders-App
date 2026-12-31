@@ -30,9 +30,12 @@ describe('ship-by date', () => {
   it('real #1171: delivery Thu 10 Dec ships Wed 9 Dec', () => {
     expect(shipByDate(order({ delivery_date: '2026-12-10', delivery_label: 'Thu 10th Dec' }))).toBe('2026-12-09');
   });
-  it('standard: before 11am ships that day, after 11am the next shipping day', () => {
+  it('standard: before 10am ships that day, from 10am the next shipping day', () => {
     const std = { delivery_option: 'standard', date_source: 'delivery_standard' } as Partial<OrderRow>;
     expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-02T09:30:00+00:00' }))).toBe('2026-12-02');
+    expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-02T09:59:59+00:00' }))).toBe('2026-12-02');
+    expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-02T10:00:00+00:00' }))).toBe('2026-12-03');
+    expect(shipByDate(order({ ...std, shopify_created_at: '2026-07-08T09:00:00+00:00' }))).toBe('2026-07-09'); // 10am in summer time
     expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-02T15:43:44+00:00' }))).toBe('2026-12-03');
     expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-05T14:00:00+00:00' }))).toBe('2026-12-07'); // Sat pm -> Mon
     expect(shipByDate(order({ ...std, shopify_created_at: '2026-12-06T09:00:00+00:00' }))).toBe('2026-12-07'); // Sunday -> Mon

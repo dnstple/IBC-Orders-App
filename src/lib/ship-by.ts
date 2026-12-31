@@ -11,7 +11,7 @@
  *  - Scheduled orders (the customer chose a day): the last shipping day
  *    before that day.
  *  - Standard ("Next Day") orders: the day it was ordered if before the
- *    11am cut-off and that is a shipping day, otherwise the next shipping day.
+ *    10am cut-off and that is a shipping day, otherwise the next shipping day.
  *  - Same-day courier orders, collections, fulfilled/cancelled orders and old
  *    orders with no delivery choice get no ship-by.
  */
@@ -26,7 +26,7 @@ const NO_COLLECTION = new Set([
   '2027-12-25', '2027-12-27', '2027-12-28',
 ]);
 
-const CUTOFF_HOUR = 11;
+const CUTOFF_HOUR = 10;
 
 const toDate = (key: string) => new Date(`${key}T12:00:00Z`);
 const toKey = (d: Date) => d.toISOString().slice(0, 10);

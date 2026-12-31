@@ -81,14 +81,14 @@ describe('the morning ticket', () => {
     expect(h.tickets[0]).toMatchObject({ status: 'sent', square_order_id: 'SQ1', order_ids: ['1'] });
   });
 
-  it('a cake ordered before 11am goes on a second ticket; one after waits a day', async () => {
+  it('a cake ordered before 10am goes on a second ticket; one after waits a day', async () => {
     await runKitchenTicket(at('07:00'));
-    h.orders.push(order('3', { shopify_created_at: '2027-01-06T10:30:00Z' }), order('4', { shopify_created_at: '2027-01-06T11:30:00Z' }));
+    h.orders.push(order('3', { shopify_created_at: '2027-01-06T09:30:00Z' }), order('4', { shopify_created_at: '2027-01-06T10:30:00Z' }));
     h.items = [line('3', 'Vegan Cake')];
-    await runKitchenTicket(at('10:35'));
+    await runKitchenTicket(at('09:35'));
     expect(h.send.mock.calls[1]).toEqual(['d20270106-2', 'IBC deliveries', ['1 x Vegan Cake (#3)']]);
     h.items = [line('4', 'Dolce Ricco')];
-    await runKitchenTicket(at('11:35'));
+    await runKitchenTicket(at('10:35'));
     expect(h.send).toHaveBeenCalledTimes(2);
     await runKitchenTicket(at('07:00', '2027-01-07'));
     // Orders 1 and 3 are late now, but the kitchen already knows about them.
