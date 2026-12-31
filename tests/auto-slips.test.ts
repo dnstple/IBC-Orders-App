@@ -41,10 +41,10 @@ describe('which slips print by themselves', () => {
     expect(ids(slipsToPrint([o], [], at('06:00', '2027-07-07')))).toEqual(['a']);
   });
 
-  it('an order before 11am prints today; after 11am it waits for the next posting day', () => {
-    const before = order('before', { shopify_created_at: '2027-01-06T10:58:00Z' });
-    const after = order('after', { shopify_created_at: '2027-01-06T11:02:00Z' });
-    expect(ids(slipsToPrint([before, after], [], at('11:05')))).toEqual(['before']);
+  it('an order before 10am prints today; after 10am it waits for the next posting day', () => {
+    const before = order('before', { shopify_created_at: '2027-01-06T09:58:00Z' });
+    const after = order('after', { shopify_created_at: '2027-01-06T10:02:00Z' });
+    expect(ids(slipsToPrint([before, after], [], at('10:05')))).toEqual(['before']);
     expect(ids(slipsToPrint([after], [], at('07:00', '2027-01-07')))).toEqual(['after']);
   });
 

@@ -406,7 +406,7 @@ function AutoSlipsSwitch() {
         <span>
           <span className="block font-medium">Print order slips automatically</span>
           <span className="block text-xs text-stone-500">
-            Slips for everything being posted that day print from 7am. Orders that come in before the 11am cut-off print within a few minutes.
+            Slips for everything being posted that day print from 7am. Orders that come in before the 10am cut-off print within a few minutes.
           </span>
         </span>
       </label>
