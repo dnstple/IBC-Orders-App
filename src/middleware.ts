@@ -40,6 +40,7 @@ export async function middleware(request: NextRequest) {
   const isPublic =
     pathname === '/login' ||
     pathname === '/signup' ||
+    pathname === '/info' || // how to post an order: public help, nothing private on it
     pathname === '/api/signup' ||
     pathname === '/api/login' ||
     pathname.startsWith('/api/webhooks') ||
