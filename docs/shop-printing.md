@@ -24,4 +24,4 @@
 - "Set up again" makes a new key and retires the old one. "Turn off" stops all shop printing.
 - On the Mac, everything is in `~/Library/Application Support/IBC Print` (`log.txt` is the log). To remove it, run
   `bash ~/"Library/Application Support/IBC Print/uninstall.sh"`.
-- The slip's design lives in two places: `order-slip-html.ts` (browser) and `order-slip-pdf.ts` (shop Mac). Change both.
+- The slip's design lives in `order-slip-layout.ts`. `order-slip-html.ts` (browser) and `order-slip-pdf.ts` (shop Mac) only draw it.

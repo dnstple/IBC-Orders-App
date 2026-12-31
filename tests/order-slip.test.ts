@@ -252,7 +252,7 @@ describe('what goes on the slip', () => {
     expect(slip.items).toHaveLength(1);
     expect(slip.items[0]).toMatchObject({ title: 'Big Block', quantity: 2, details: ['500g / Milk'] });
     const html = renderSlipHtml(slip);
-    expect(html).toContain('Qty 2');
+    expect(html).toContain('2 × Big Block');
     expect(html).not.toContain('£');
     expect(html).toContain('YOUR ORDER');
     expect(html).toContain('Thank you for your order.');
@@ -322,7 +322,7 @@ describe('hamper builder header line', () => {
 
 describe('printing several slips at once', () => {
   it('puts every slip on its own label in one document', async () => {
-    const { combineSlipHtml } = await import('@/lib/order-slip-html');
+    const { combineSlipHtml } = await import('@/lib/order-slip-combine');
     const a = renderSlipHtml(buildOrderSlip({ orderNumber: '#1', lines: [line({ title: 'Big Block' })] }));
     const b = renderSlipHtml(buildOrderSlip({ orderNumber: '#2', lines: [line({ title: 'Chocolate Spoon' })] }));
     const both = combineSlipHtml([a, b]);

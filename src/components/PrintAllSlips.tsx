@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import type { OrderRow } from '@/types/db';
-import { combineSlipHtml } from '@/lib/order-slip-html';
+import { combineSlipHtml } from '@/lib/order-slip-combine';
 import { printHtml } from '@/lib/print-pdf';
 import { useShopPrinter } from '@/hooks/useShopPrinter';
 import { PrintDialog } from '@/components/PrintDialog';

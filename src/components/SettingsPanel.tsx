@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
 import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY } from '@/lib/packages';
 import { AUTO_SLIPS_KEY, autoSlipsOn } from '@/lib/auto-slips';
+import { KITCHEN_KEY, kitchenOn } from '@/lib/kitchen-ticket';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { isStationOnline, PROGRESS_CLASS, useShopPrinter } from '@/hooks/useShopPrinter';
 
@@ -28,6 +29,7 @@ export function SettingsPanel({ role, settings, myPrefs }: {
       {role !== 'staff' && <AlertTimingsSection settings={settings} />}
       {role !== 'staff' && <PackagesSection settings={settings} />}
       {role !== 'staff' && <ShopPrinterSection isAdmin={role === 'admin'} />}
+      {role !== 'staff' && <KitchenSection />}
       {role === 'admin' && <WriteErrorsSection />}
       <section className="rounded-xl border border-cocoa-100 bg-white p-5">
         <h2 className="font-semibold">Account</h2>
@@ -384,19 +386,43 @@ function WriteErrorsSection() {
 }
 
 function AutoSlipsSwitch() {
+  return (
+    <SettingSwitch storeKey={AUTO_SLIPS_KEY} field="auto_slips_enabled" read={autoSlipsOn} label="Print order slips automatically">
+      Slips for everything being posted that day print from 7am. Orders that come in before the 11am cut-off print within a few minutes.
+    </SettingSwitch>
+  );
+}
+
+function KitchenSection() {
+  return (
+    <section className="rounded-xl border border-cocoa-100 bg-white p-5">
+      <h2 className="font-semibold">Kitchen screen</h2>
+      <SettingSwitch storeKey={KITCHEN_KEY} field="kitchen_ticket_enabled" read={kitchenOn} label="Send the day&apos;s cakes to the Fitzrovia kitchen screen">
+        One ticket called &ldquo;IBC deliveries&rdquo; at 7am, with the cakes being posted that day. A cake ordered before the 11am cut-off goes on a second ticket.
+      </SettingSwitch>
+    </section>
+  );
+}
+
+function SettingSwitch({ storeKey, field, read, label, children }: {
+  storeKey: string; field: string; read: (value: unknown) => boolean; label: ReactNode; children: ReactNode;
+}) {
   const [on, setOn] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    supabaseBrowser().from('app_settings').select('value').eq('key', AUTO_SLIPS_KEY).maybeSingle()
-      .then(({ data }) => setOn(autoSlipsOn(data?.value)));
-  }, []);
+    supabaseBrowser().from('app_settings').select('value').eq('key', storeKey).maybeSingle()
+      .then(({ data }) => setOn(read(data?.value)));
+  }, [storeKey, read]);
   async function change(next: boolean) {
     setError(null);
     setOn(next);
     const res = await fetch('/api/settings', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ auto_slips_enabled: next }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: next }),
     }).catch(() => null);
-    if (!res?.ok) { setOn(!next); setError('Couldn\'t save that. Try again.'); }
+    if (!res?.ok) {
+      setOn(!next);
+      setError((await res?.json().catch(() => null))?.error ?? 'Couldn\'t save that. Try again.');
+    }
   }
   if (on === null) return null;
   return (
@@ -404,10 +430,8 @@ function AutoSlipsSwitch() {
       <label className="flex min-h-11 items-start gap-3 text-sm">
         <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-cocoa-700" checked={on} onChange={(e) => void change(e.target.checked)} />
         <span>
-          <span className="block font-medium">Print order slips automatically</span>
-          <span className="block text-xs text-stone-500">
-            Slips for everything being posted that day print from 7am. Orders that come in before the 11am cut-off print within a few minutes.
-          </span>
+          <span className="block font-medium">{label}</span>
+          <span className="block text-xs text-stone-500">{children}</span>
         </span>
       </label>
       {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}

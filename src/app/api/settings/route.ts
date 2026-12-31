@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/permissions';
+import { squareConnected } from '@/lib/square-kds';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 /** Manager+: update operational settings (escalation + reminder timings). */
@@ -51,6 +52,12 @@ export async function POST(req: NextRequest) {
   }
   if (typeof body.auto_slips_enabled === 'boolean') {
     rows.push({ key: 'auto_slips', value: { enabled: body.auto_slips_enabled }, updated_by: gate.staff.id });
+  }
+  if (typeof body.kitchen_ticket_enabled === 'boolean') {
+    if (body.kitchen_ticket_enabled && !squareConnected()) {
+      return NextResponse.json({ error: 'Square isn\'t connected to this app yet.' }, { status: 409 });
+    }
+    rows.push({ key: 'kitchen_ticket', value: { enabled: body.kitchen_ticket_enabled }, updated_by: gate.staff.id });
   }
   if (rows.length === 0) return NextResponse.json({ ok: true });
   const { error } = await db.from('app_settings').upsert(rows);

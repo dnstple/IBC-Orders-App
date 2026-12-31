@@ -20,7 +20,7 @@ beforeAll(async () => {
     create table staff_profiles (id uuid primary key); create table orders (id uuid primary key);
     create function is_active_staff() returns boolean language sql as 'select true';
     insert into orders values ('${order}');`);
-  for (const m of ['0009_shop_printing', '0010_shop_printing_labels', '0012_automatic_slips']) {
+  for (const m of ['0009_shop_printing', '0010_shop_printing_labels', '0012_automatic_slips', '0013_kitchen_tickets']) {
     await db.exec(readFileSync(`supabase/migrations/${m}.sql`, 'utf8'));
   }
 });

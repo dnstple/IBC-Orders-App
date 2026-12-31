@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
 import { runAutoSlips } from '@/lib/auto-slips-run';
+import { runKitchenTicket } from '@/lib/kitchen-ticket-run';
 import { requireCronSecret } from '@/lib/cron-auth';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { sendStaffPush } from '@/lib/push';
@@ -16,7 +17,8 @@ export const maxDuration = 60;
  * derived from Europe/London wall time, so BST/GMT is already accounted for.
  * The notification_events dedupe key guarantees at most one send per event.
  *
- * The same timer sends the day's order slips to the shop printer. That runs
+ * The same timer sends the day's order slips to the shop printer and its
+ * cakes to the kitchen screen. That runs
  * after the reply, because the timer service gives up on slow answers.
  */
 export async function GET(req: NextRequest) {
@@ -24,6 +26,7 @@ export async function GET(req: NextRequest) {
   if (unauthorized) return unauthorized;
 
   waitUntil(runAutoSlips().catch((err) => console.error('[auto slips] run failed', err)));
+  waitUntil(runKitchenTicket().catch((err) => console.error('[kitchen] run failed', err)));
 
   const db = supabaseAdmin();
   const { data: due } = await db.from('scheduled_jobs')
