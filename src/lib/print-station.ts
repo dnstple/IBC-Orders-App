@@ -23,6 +23,7 @@ export async function queueOrderPrint(job: {
   staff: { id: string; fullName: string | null } | null;
   itemsKey?: string | null;
   warnings?: string[];
+  allergenNotes?: string[];
 }): Promise<string> {
   const db = supabaseAdmin();
   const { data, error } = await db.from('print_jobs').insert({
@@ -36,6 +37,7 @@ export async function queueOrderPrint(job: {
     auto: !job.staff,
     items_key: job.itemsKey ?? null,
     warnings: job.warnings ?? [],
+    allergen_notes: job.allergenNotes ?? [],
   }).select('id').single();
   if (data) return data.id;
   if (error?.code !== '23505') throw error ?? new Error('no job returned');

@@ -19,7 +19,7 @@ export async function printSlipAtShop(p: {
   }
   const jobId = await queueOrderPrint({
     stationId: p.stationId, kind: 'slip', orderId: p.orderId, orderNumber: slip.orderNumber, pdf: pdf.bytes,
-    staff: p.staff, itemsKey: lines ? itemsKey(lines) : null, warnings,
+    staff: p.staff, itemsKey: lines ? itemsKey(lines) : null, warnings, allergenNotes: slip.allergenNotes,
   });
   return { jobId, warnings };
 }

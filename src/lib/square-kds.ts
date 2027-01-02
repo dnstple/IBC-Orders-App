@@ -40,7 +40,7 @@ function order(id: string, title: string, lines: string[]) {
     line_items: lines.map((note) => ({ catalog_object_id: KITCHEN_REQUEST, quantity: '1', note: note.slice(0, 500) })),
     fulfillments: [{
       type: 'PICKUP', state: 'PROPOSED',
-      pickup_details: { recipient: { display_name: title }, schedule_type: 'ASAP', prep_time_duration: 'PT1M', note: 'Cakes to post today' },
+      pickup_details: { recipient: { display_name: title }, schedule_type: 'ASAP', prep_time_duration: 'PT1M', note: 'Online orders' },
     }],
   };
 }

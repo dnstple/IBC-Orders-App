@@ -6,7 +6,7 @@ import { layoutSlip, MIN_ALLERGEN_PT, SLIP_H, type SlipLayout } from '@/lib/orde
 import { SPREADS_NOTE, FRIDGE_NOTE, toppingCareNote, type SlipContent } from '@/lib/order-slip';
 
 const item = (title: string, over = {}) => ({ kind: 'product' as const, title, quantity: 1, details: [], contains: ['Milk', 'Soy'], traces: [], ...over });
-const slip = (over: Partial<SlipContent> = {}): SlipContent => ({ orderNumber: '#1112', items: [item('Dolce Ricco')], careNotes: [], staffWarnings: [], ...over });
+const slip = (over: Partial<SlipContent> = {}): SlipContent => ({ orderNumber: '#1112', items: [item('Dolce Ricco')], careNotes: [], staffWarnings: [], allergenNotes: [], ...over });
 const save = (name: string, bytes: Uint8Array) => { if (process.env.SLIP_OUT) writeFileSync(`${process.env.SLIP_OUT}/${name}.pdf`, bytes); };
 
 describe('PDF order slip', () => {

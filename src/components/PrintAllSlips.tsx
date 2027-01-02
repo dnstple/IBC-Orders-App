@@ -90,7 +90,7 @@ export function PrintAllSlips({ orders, again = false, some = false }: {
           )}
           {warnings.length > 0 && (
             <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
-              <p className="font-semibold">Check the allergens before these go in the box (not printed on the slips):</p>
+              <p className="font-semibold">Check these before they go in the box:</p>
               <ul className="mt-1 list-disc space-y-1 pl-4">
                 {warnings.map((w, i) => <li key={i}><b>{w.order}</b>: {w.text}</li>)}
               </ul>

@@ -3,7 +3,7 @@ import { requireRole } from '@/lib/permissions';
 import { loadOrderSlip, SlipError } from '@/lib/order-slip-load';
 import { renderSlipHtml } from '@/lib/order-slip-html';
 
-/** The order's "YOUR ORDER" packing slip: print-ready 4×6 HTML plus any allergen warnings for staff. */
+/** The order's "YOUR ORDER" packing slip: print-ready 4×6 HTML plus anything staff should check. */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const gate = await requireRole('staff');
   if ('error' in gate) return gate.error;

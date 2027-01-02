@@ -57,6 +57,8 @@ export interface SlipContent {
   careNotes: string[];
   /** For staff in the app only — never printed on the customer's slip. */
   staffWarnings: string[];
+  /** Allergen problems with this one order. For the admin's Allergen checks page, never shown on the order (Daniel, 2 Jan 2027). */
+  allergenNotes: string[];
 }
 
 export const SPREADS_NOTE =
@@ -98,25 +100,8 @@ export function resolveAllergens(src: AllergenSource): { contains: string[]; tra
   };
 }
 
-/** Spelling-only differences (Soy/Soya, Egg/Eggs, Wheat/Gluten) are not disagreements. */
+/** Different spellings of the same allergen, so a gift box lists it once. */
 const SYNONYMS: Record<string, string> = { soya: 'soy', soybean: 'soy', soybeans: 'soy', eggs: 'egg', gluten: 'wheat', nut: 'nuts', 'tree nuts': 'nuts', hazelnuts: 'hazelnut', peanuts: 'peanut', 'sesame seed': 'sesame', 'sesame seeds': 'sesame', almond: 'almonds' };
-const norm = (values: string[]) =>
-  [...new Set(values.map((v) => { const k = v.trim().toLowerCase(); return SYNONYMS[k] ?? k; }))].sort().join('|');
-
-/** Plain-English warnings when product-level and option-level lists disagree. */
-export function allergenDisagreements(name: string, src: AllergenSource): string[] {
-  const out: string[] = [];
-  const check = (label: string, product: string[] | null, variant: string[] | null) => {
-    if (product && variant && norm(product) !== norm(variant)) {
-      out.push(
-        `${name}: the website's ${label} list for this option (${variant.join(', ')}) doesn't match the product's (${product.join(', ')}). The slip uses the option's list — check the product in Shopify.`
-      );
-    }
-  };
-  check('allergen', list(src.productAllergens), list(src.variantAllergens));
-  check('"may contain traces"', list(src.productTraces), list(src.variantTraces));
-  return out;
-}
 
 /** "Milk, Dark, White" → ['Milk','Dark','White'] in the shop's order. */
 export function toppingFlavours(choice: string | null): string[] {
@@ -165,7 +150,7 @@ const union = (lists: string[][]) => {
   return [...seen.values()];
 };
 
-function giftBoxItem(line: SlipLineInput, input: SlipOrderInput, warnings: string[]): SlipItem {
+function giftBoxItem(line: SlipLineInput, input: SlipOrderInput, notes: string[]): SlipItem {
   let pieces: Array<{ title: string; quantity: number; variantId?: string }> = [];
   try {
     const raw = JSON.parse(prop(line, '_Gift Box Selection JSON') ?? '[]') as Array<{ variant_id: number | string; title: string; quantity: number }>;
@@ -185,14 +170,13 @@ function giftBoxItem(line: SlipLineInput, input: SlipOrderInput, warnings: strin
   let traces: string[];
   if (pieces.length > 0 && live.every(Boolean)) {
     const resolved = live.map((l) => resolveAllergens(l!.allergens));
-    live.forEach((l) => warnings.push(...allergenDisagreements(`${line.title} — ${l!.title}`, l!.allergens)));
     contains = union(resolved.map((r) => r.contains));
     traces = union(resolved.map((r) => r.traces));
   } else {
     const split = (v: string | null) => (v ? v.split(/[|,]/).map((s) => s.trim()).filter(Boolean) : []);
     contains = union([split(prop(line, '_Gift Box Allergens'))]);
     traces = union([split(prop(line, '_Gift Box Trace Allergens'))]);
-    warnings.push(`${line.title}: couldn't read the latest allergens for every piece, so the slip uses the allergens saved at checkout. Check them before sending.`);
+    notes.push(`${line.title}: couldn't read the latest allergens for every piece, so the slip uses the allergens saved at checkout.`);
   }
 
   return {
@@ -208,7 +192,7 @@ function giftBoxItem(line: SlipLineInput, input: SlipOrderInput, warnings: strin
 }
 
 export function buildOrderSlip(input: SlipOrderInput): SlipContent {
-  const warnings: string[] = [];
+  const notes: string[] = [];
   const visible = input.lines.filter((l) => !isHiddenLine(l));
   // The hamper builder adds a header line ("Italian Bear Chocolate Hamper — Large") that repeats every
   // item in long text. Each item already has its own line in the same bundle group, so the header goes.
@@ -240,15 +224,11 @@ export function buildOrderSlip(input: SlipOrderInput): SlipContent {
 
   for (const line of ordered) {
     if (isGiftBoxLine(line) && (prop(line, '_Gift Box Selection JSON') || prop(line, 'Gift Box Selection'))) {
-      items.push(giftBoxItem(line, input, warnings));
+      items.push(giftBoxItem(line, input, notes));
       continue;
     }
 
     const { contains, traces } = resolveAllergens(line.allergens);
-    warnings.push(...allergenDisagreements(line.title, line.allergens));
-    if (contains.length === 0 && traces.length === 0) {
-      warnings.push(`${line.title}: the website has no allergen information for this item, so none is printed. Check it in Shopify.`);
-    }
 
     if (isMessageLine(line)) {
       items.push({
@@ -292,5 +272,5 @@ export function buildOrderSlip(input: SlipOrderInput): SlipContent {
   if (spreads) careNotes.push(SPREADS_NOTE);
   if (chocolates) careNotes.push(FRIDGE_NOTE);
 
-  return { orderNumber: input.orderNumber, items, careNotes, staffWarnings: [...new Set(warnings)] };
+  return { orderNumber: input.orderNumber, items, careNotes, staffWarnings: [], allergenNotes: [...new Set(notes)] };
 }

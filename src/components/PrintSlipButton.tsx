@@ -7,8 +7,7 @@ import { PrintDialog } from '@/components/PrintDialog';
 
 /**
  * Prints the "YOUR ORDER" slip that goes in the box, at the shop or on this
- * computer. Allergen problems found on the website show here for staff —
- * they are never printed on the customer's slip.
+ * computer. Allergen problems go to the admin's Allergen checks page instead.
  */
 export function PrintSlipButton({ orderId, className, label = 'Print order slip', onSent }: {
   orderId: string; className: string; label?: string;
@@ -63,7 +62,7 @@ export function PrintSlipButton({ orderId, className, label = 'Print order slip'
           {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
           {warnings.length > 0 && (
             <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
-              <p className="font-semibold">Check the allergens before this goes in the box (not printed on the slip):</p>
+              <p className="font-semibold">Check this before it goes in the box:</p>
               <ul className="mt-1 list-disc space-y-1 pl-4">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>
           )}

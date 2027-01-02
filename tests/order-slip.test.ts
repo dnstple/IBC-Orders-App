@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   buildOrderSlip,
   resolveAllergens,
-  allergenDisagreements,
   toppingCareNote,
   toppingFlavours,
   SPREADS_NOTE,
@@ -47,33 +46,14 @@ describe('resolveAllergens (same rule as the website)', () => {
   });
 });
 
-describe('allergen disagreement flag', () => {
-  it('ignores spelling-only differences', () => {
-    expect(allergenDisagreements('Chocolate Cake', {
-      productAllergens: ['Gluten', 'Milk', 'Eggs', 'Soya'],
-      variantAllergens: ['Wheat', 'Egg', 'Milk', 'Soy'],
-    })).toEqual([]);
-  });
-  it('flags a real difference (Big Block Dark: product says Milk, option does not)', () => {
-    const w = allergenDisagreements('Big Block', { productAllergens: ['Milk', 'Soya'], variantAllergens: ['Soy'] });
-    expect(w).toHaveLength(1);
-    expect(w[0]).toMatch(/Big Block/);
-    expect(w[0]).toMatch(/Soy\).*Milk, Soya/);
-  });
-  it('flags differing trace lists separately', () => {
-    const w = allergenDisagreements('Cannoli', { productTraces: ['Nuts'], variantTraces: ['Peanut', 'Sesame Seed'] });
-    expect(w).toHaveLength(1);
-    expect(w[0]).toMatch(/may contain traces/);
-  });
-  it('puts the flag in staff warnings and never on the printed slip', () => {
+describe('allergen lists that disagree', () => {
+  it('prints the option\'s list and says nothing on the order', () => {
     const slip = buildOrderSlip({
-      orderNumber: '#1119',
-      lines: [line({ title: 'Big Block', variantTitle: '500g / Dark', allergens: { productAllergens: ['Milk', 'Soya'], variantAllergens: ['Soy'] } })],
+      orderNumber: '#1235',
+      lines: [line({ title: 'Chocolate Callets', variantTitle: 'Dark / 1 kg', allergens: { productAllergens: ['Milk', 'Soya'], variantAllergens: ['Soy'] } }), line({ title: 'Cup & Saucer', allergens: {} })],
     });
-    expect(slip.staffWarnings.join(' ')).toMatch(/Big Block/);
     expect(slip.items[0].contains).toEqual(['Soy']);
-    const html = renderSlipHtml(slip);
-    expect(html).not.toMatch(/doesn't match/);
+    expect([slip.staffWarnings, slip.allergenNotes]).toEqual([[], []]);
   });
 });
 
@@ -124,11 +104,12 @@ describe('gift boxes', () => {
     expect(html).toContain('The whole gift box may contain traces of nuts.');
   });
 
-  it('falls back to the checkout snapshot, with a staff warning, if a piece has no live data', () => {
+  it('falls back to the checkout snapshot, with a note for the admin, if a piece has no live data', () => {
     const slip = buildOrderSlip({ orderNumber: '#1102', lines: [box], giftBoxPieces: {} });
     expect(slip.items[0].contains).toEqual(['Milk', 'Soy']);
     expect(slip.items[0].boxTraceStatement).toBe('The whole gift box may contain traces of nuts.');
-    expect(slip.staffWarnings.join(' ')).toMatch(/saved at checkout/);
+    expect(slip.allergenNotes.join(' ')).toMatch(/saved at checkout/);
+    expect(slip.staffWarnings).toEqual([]);
   });
 });
 
@@ -260,10 +241,6 @@ describe('what goes on the slip', () => {
     expect(html).toContain('size: 4in 6in');
   });
 
-  it('warns staff when the website has no allergen data for an item', () => {
-    const slip = buildOrderSlip({ orderNumber: '#1100', lines: [line({ title: 'Home Coffee Bags', variantTitle: '400g' })] });
-    expect(slip.staffWarnings[0]).toMatch(/no allergen information/);
-  });
 });
 
 describe('fridge note', () => {

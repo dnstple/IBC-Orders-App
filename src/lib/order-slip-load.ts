@@ -10,7 +10,7 @@ export class SlipError extends Error {
 
 type Mf = { value: string } | null;
 
-const parseList = (mf: Mf | undefined): string[] | null => {
+export const parseList = (mf: Mf | undefined): string[] | null => {
   if (!mf?.value) return null;
   try {
     const v = JSON.parse(mf.value);

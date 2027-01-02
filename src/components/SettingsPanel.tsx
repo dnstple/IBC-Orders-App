@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import Link from 'next/link';
 import type { NotificationPrefs } from '@/types/db';
 import { SignOutButton } from '@/components/SignOutButton';
 import { sanitizePackages, boxBadge, PACKAGES_SETTING_KEY } from '@/lib/packages';
@@ -31,6 +32,13 @@ export function SettingsPanel({ role, settings, myPrefs }: {
       {role !== 'staff' && <PackagesSection settings={settings} />}
       {role !== 'staff' && <ShopPrinterSection isAdmin={role === 'admin'} />}
       {role !== 'staff' && <KitchenSection />}
+      {role === 'admin' && (
+        <section className="rounded-xl border border-cocoa-100 bg-white p-5">
+          <h2 className="font-semibold">Allergen checks</h2>
+          <p className="mt-1 text-xs text-stone-500">Products whose allergen lists on the website don&apos;t agree. Only admins see these. They no longer show on orders.</p>
+          <Link href="/allergens" className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-stone-200 px-4 py-2 text-sm font-medium hover:border-cocoa-500">Review allergens</Link>
+        </section>
+      )}
       {role === 'admin' && <WriteErrorsSection />}
       <section className="rounded-xl border border-cocoa-100 bg-white p-5">
         <h2 className="font-semibold">Account</h2>
@@ -456,8 +464,8 @@ function KitchenSection() {
   return (
     <section className="rounded-xl border border-cocoa-100 bg-white p-5">
       <h2 className="font-semibold">Kitchen screen</h2>
-      <SettingSwitch storeKey={KITCHEN_KEY} field="kitchen_ticket_enabled" read={kitchenOn} label="Send the day&apos;s cakes to the Fitzrovia kitchen screen">
-        One ticket called &ldquo;IBC deliveries&rdquo; at 7am, with the cakes being posted that day. A cake ordered before the 10am cut-off goes on a second ticket.
+      <SettingSwitch storeKey={KITCHEN_KEY} field="kitchen_ticket_enabled" read={kitchenOn} label="Send online cake orders to the Fitzrovia kitchen screen">
+        At 7am: cakes to post that day, and pickups and couriers ordered the day before or overnight. Ordered further ahead, or for later the same day: its own ticket 2 hours before, with the time it must be ready.
       </SettingSwitch>
     </section>
   );

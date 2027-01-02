@@ -157,6 +157,28 @@ export const ORDER_SLIP_QUERY = /* GraphQL */ `
   }
 `;
 
+/** Every product on sale with both its allergen lists, for the admin's Allergen checks page. */
+export const ALLERGEN_SCAN_QUERY = /* GraphQL */ `
+  query AllergenScan($after: String) {
+    products(first: 50, after: $after, query: "status:active", sortKey: TITLE) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        legacyResourceId
+        title
+        pa: metafield(namespace: "custom", key: "allergens") { value }
+        pt: metafield(namespace: "custom", key: "trace_allergen") { value }
+        variants(first: 50) {
+          nodes {
+            title
+            va: metafield(namespace: "custom", key: "allergens") { value }
+            vt: metafield(namespace: "custom", key: "trace_allergens") { value }
+          }
+        }
+      }
+    }
+  }
+`;
+
 /** Gift box pieces' live allergens, by variant. */
 export const SLIP_VARIANTS_QUERY = /* GraphQL */ `
   query SlipVariants($ids: [ID!]!) {

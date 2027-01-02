@@ -16,6 +16,7 @@ export async function POST() {
     items: [{ kind: 'product', title: 'Test slip', quantity: 1, details: ['If you can read this, the shop printer works.'], contains: [], traces: [] }],
     careNotes: ['Not a real order. Throw this slip away.'],
     staffWarnings: [],
+    allergenNotes: [],
   });
   const { data: job, error } = await supabaseAdmin().from('print_jobs').insert({
     station_id: station.id,
